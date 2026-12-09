@@ -461,6 +461,17 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
 .chip-trocar{background:var(--surface-2);border:1px solid var(--line);color:var(--gold);border-radius:100px;padding:4px 12px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:'Inter';flex-shrink:0;}
 .chip-trocar:active{transform:scale(.94);}
 
+
+/* ---------- CONFIG CARDÁPIO ---------- */
+.cfg-cat{margin-bottom:18px;}
+.cfg-cat-title{font-family:'Oswald';font-size:16px;color:var(--gold);text-transform:uppercase;letter-spacing:.4px;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;}
+.cfg-item{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;}
+.cfg-item.inativo{opacity:.55;}
+.cfg-row{display:flex;gap:8px;margin-bottom:8px;}
+.cfg-row input,.cfg-row select,.cfg-row textarea{flex:1;background:var(--surface-2);border:1px solid var(--line);color:var(--cream);padding:10px 12px;border-radius:10px;font-size:13.5px;font-family:'Inter';outline:none;min-width:0;}
+.cfg-row input[type="number"]{max-width:110px;flex:0 0 110px;}
+.cfg-foto-prev{width:44px;height:44px;border-radius:10px;object-fit:cover;flex-shrink:0;background:var(--surface-2);display:flex;align-items:center;justify-content:center;color:var(--ember);}
+
 </style>
 </head>
 <body>
@@ -624,6 +635,7 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
     <div class="admin-tabs">
       <button class="admin-tab active" data-aba="pedidos" onclick="mostrarAbaAdmin('pedidos')">Pedidos</button>
       <button class="admin-tab" data-aba="mesas" onclick="mostrarAbaAdmin('mesas')">Mesas</button>
+      <button class="admin-tab" data-aba="cardapio" onclick="mostrarAbaAdmin('cardapio')">Cardápio</button>
     </div>
     <div id="adminPedidosWrap">
     <div class="admin-filters" id="adminFilters">
@@ -638,6 +650,17 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
     <div id="adminMesasWrap" style="display:none;">
       <div id="adminMesas"></div>
     </div>
+    <div id="adminCardapioWrap" style="display:none;">
+      <div style="margin-bottom:12px;">
+        <button class="btn-primary" onclick="salvarCardapioFirebase()"><i class="fa-solid fa-cloud-arrow-up"></i> Salvar cardápio</button>
+      </div>
+      <p style="color:var(--ash);font-size:12px;line-height:1.5;margin-bottom:12px;">Edite nome, preço, descrição, categoria e foto. Itens desativados somem do cardápio do cliente. Depois de editar, toque em <b>Salvar cardápio</b> — o cliente vê a mudança na hora, sem fechar a página.</p>
+      <div id="adminCardapio"></div>
+      <div style="margin-top:14px;border-top:1px solid var(--line);padding-top:14px;">
+        <button class="btn-mini" onclick="restaurarCardapioPadrao()" style="width:100%;">Restaurar cardápio original</button>
+      </div>
+    </div>
+
     <div style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px;">
       <div class="field">
         <label>Trocar senha do admin</label>
@@ -728,7 +751,7 @@ const CONFIG = {
 // ==========================================
 // CARDÁPIO — edite nome/preço aqui, é só isso
 // ==========================================
-const CARDAPIO = [
+let CARDAPIO = [
   // Espetinhos tradicionais
   { id:1,  nome:"Contra Filé", categoria:"tradicionais", preco:12.00 },
   { id:2,  nome:"Cupim", categoria:"tradicionais", preco:12.00 },
@@ -851,7 +874,7 @@ function renderMenu(){
   let totalEncontrados = 0;
 
   cats.forEach(cat => {
-    let itens = CARDAPIO.filter(i => i.categoria === cat.id);
+    let itens = CARDAPIO.filter(i => i.categoria === cat.id && itemAtivo(i));
     if (termo) itens = itens.filter(i => i.nome.toLowerCase().includes(termo));
     if (itens.length === 0) return;
     totalEncontrados += itens.length;
@@ -861,7 +884,7 @@ function renderMenu(){
         const qtdBase = getQtdTotalPorBase(item.id);
         html += `
         <div class="item-card">
-          <div class="item-icon"><i class="fa-solid fa-fire-flame-curved"></i></div>
+          ${iconeItem(item)}
           <div class="item-info">
             <h3>${item.nome}</h3>
             ${item.desc ? `<div class="desc">${item.desc}</div>` : ''}
@@ -876,7 +899,7 @@ function renderMenu(){
         const qtd = getQtdPorCartId(String(item.id));
         html += `
         <div class="item-card">
-          <div class="item-icon"><i class="fa-solid fa-fire-flame-curved"></i></div>
+          ${iconeItem(item)}
           <div class="item-info">
             <h3>${item.nome}</h3>
             ${item.desc ? `<div class="desc">${item.desc}</div>` : ''}
@@ -1650,7 +1673,9 @@ function mostrarAbaAdmin(aba){
   document.querySelectorAll('.admin-tab').forEach(b => b.classList.toggle('active', b.dataset.aba === aba));
   document.getElementById('adminPedidosWrap').style.display = aba === 'pedidos' ? 'block' : 'none';
   document.getElementById('adminMesasWrap').style.display = aba === 'mesas' ? 'block' : 'none';
+  document.getElementById('adminCardapioWrap').style.display = aba === 'cardapio' ? 'block' : 'none';
   if (aba === 'mesas') renderMesasAdmin();
+  if (aba === 'cardapio') renderConfigCardapio();
 }
 
 function renderMesasAdmin(){
@@ -1777,6 +1802,142 @@ document.getElementById('nomeDuplicadoOverlay').addEventListener('click', e => {
 
 
 // ==========================================
+// CONFIG DO CARDÁPIO (admin)
+// O cardápio fica no Firebase (camisa11/cardapio) e chega
+// ao cliente ao vivo. O CARDAPIO embutido é o padrão.
+// ==========================================
+const CARDAPIO_PADRAO = CARDAPIO.map(i => ({ ...i }));
+let fbCardapioRef = null;
+let cardapioSujo = false;
+
+function getCardapioRef(){
+  if (fbCardapioRef) return fbCardapioRef;
+  if (!initFirebase()) return null;
+  fbCardapioRef = firebase.database().ref('camisa11/cardapio');
+  return fbCardapioRef;
+}
+function itemAtivo(item){ return item.ativo !== false; }
+function iconeItem(item){
+  if (item.foto) return '<div class="item-icon" style="padding:0;overflow:hidden;"><img src="' + escapeHtml(item.foto) + '" alt="" style="width:100%;height:100%;object-fit:cover;display:block;"></div>';
+  return '<div class="item-icon"><i class="fa-solid fa-fire-flame-curved"></i></div>';
+}
+function carregarCardapioFirebase(){
+  const ref = getCardapioRef();
+  if (!ref) return;
+  ref.on('value', snap => {
+    const v = snap.val();
+    if (!Array.isArray(v) || !v.length) return;
+    if (cardapioSujo) return;
+    CARDAPIO = v.map(i => ({ ...i, preco: Number(i.preco) || 0 }));
+    renderMenu();
+    atualizarFab();
+    if (adminLogado && abaAdmin === 'cardapio') renderConfigCardapio();
+  });
+}
+
+function renderConfigCardapio(){
+  const wrap = document.getElementById('adminCardapio');
+  if (!wrap) return;
+  let html = '';
+  CATEGORIAS.forEach(cat => {
+    const itens = CARDAPIO.filter(i => i.categoria === cat.id);
+    html += '<div class="cfg-cat"><div class="cfg-cat-title">' + cat.nome + '<button class="btn-mini" style="flex:0 0 auto;min-width:0;padding:8px 12px;" onclick="adicionarItemCardapio(\'' + cat.id + '\')">+ Adicionar</button></div>';
+    itens.forEach(item => {
+      html += '<div class="cfg-item' + (itemAtivo(item) ? '' : ' inativo') + '">' +
+        '<div class="cfg-row">' +
+          (item.foto ? '<img class="cfg-foto-prev" src="' + escapeHtml(item.foto) + '" alt="">' : '<div class="cfg-foto-prev"><i class="fa-solid fa-fire-flame-curved"></i></div>') +
+          '<input type="text" value="' + escapeHtml(item.nome) + '" placeholder="Nome do item" data-campo="nome" data-id="' + item.id + '">' +
+          '<input type="number" inputmode="decimal" step="0.5" min="0" value="' + item.preco + '" data-campo="preco" data-id="' + item.id + '">' +
+        '</div>' +
+        '<div class="cfg-row"><input type="text" value="' + escapeHtml(item.desc || '') + '" placeholder="Descrição (opcional)" data-campo="desc" data-id="' + item.id + '">' +
+        '<select data-campo="categoria" data-id="' + item.id + '">' + CATEGORIAS.map(c => '<option value="' + c.id + '"' + (c.id === item.categoria ? ' selected' : '') + '>' + c.nome + '</option>').join('') + '</select></div>' +
+        '<div class="cfg-row"><input type="text" value="' + escapeHtml(item.foto || '') + '" placeholder="Link da foto (https://...)" data-campo="foto" data-id="' + item.id + '">' +
+        '<label class="btn-mini" style="flex:0 0 auto;display:flex;align-items:center;justify-content:center;min-width:0;padding:0 12px;cursor:pointer;">Enviar foto<input type="file" accept="image/*" style="display:none;" onchange="enviarFotoItem(this, ' + item.id + ')"></label></div>' +
+        '<div class="cfg-row" style="margin-bottom:0;"><button class="btn-mini" onclick="alternarItemAtivo(' + item.id + ')">' + (itemAtivo(item) ? 'Desativar' : 'Ativar') + '</button>' +
+        '<button class="btn-mini" onclick="excluirItemCardapio(' + item.id + ')">Excluir</button></div>' +
+      '</div>';
+    });
+    html += '</div>';
+  });
+  wrap.innerHTML = html;
+  wrap.querySelectorAll('[data-campo]').forEach(el => el.addEventListener('input', () => {
+    const id = Number(el.dataset.id);
+    const item = CARDAPIO.find(i => i.id === id);
+    if (!item) return;
+    const campo = el.dataset.campo;
+    if (campo === 'preco') item.preco = parseFloat(String(el.value).replace(',', '.')) || 0;
+    else item[campo] = el.value;
+    cardapioSujo = true;
+  }));
+}
+
+function adicionarItemCardapio(catId){
+  const maxId = CARDAPIO.reduce((m, i) => Math.max(m, Number(i.id) || 0), 0);
+  CARDAPIO.push({ id: maxId + 1, nome: 'Novo item', categoria: catId, preco: 0, desc: '', ativo: true });
+  cardapioSujo = true;
+  renderConfigCardapio();
+  showToast('Item adicionado — edite nome e preço');
+}
+function excluirItemCardapio(id){
+  const item = CARDAPIO.find(i => i.id === id);
+  if (!item) return;
+  if (!confirm('Excluir "' + item.nome + '" do cardápio?')) return;
+  const idx = CARDAPIO.findIndex(i => i.id === id);
+  CARDAPIO.splice(idx, 1);
+  cardapioSujo = true;
+  renderConfigCardapio();
+}
+function alternarItemAtivo(id){
+  const item = CARDAPIO.find(i => i.id === id);
+  if (!item) return;
+  item.ativo = itemAtivo(item) ? false : true;
+  cardapioSujo = true;
+  renderConfigCardapio();
+}
+function enviarFotoItem(input, id){
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    const img = new Image();
+    img.onload = () => {
+      const max = 480;
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+      const item = CARDAPIO.find(i => i.id === id);
+      if (item) { item.foto = dataUrl; cardapioSujo = true; renderConfigCardapio(); showToast('Foto pronta — toque em Salvar cardápio'); }
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+async function salvarCardapioFirebase(){
+  const ref = getCardapioRef();
+  if (!ref) { showToast('Sem conexão para salvar o cardápio'); return; }
+  try {
+    await ref.set(CARDAPIO);
+    cardapioSujo = false;
+    renderMenu();
+    atualizarFab();
+    showToast('Cardápio salvo! Os clientes já veem a mudança 👍');
+  } catch(e){ showToast('Não consegui salvar. Tenta de novo.'); }
+}
+function restaurarCardapioPadrao(){
+  if (!confirm('Voltar o cardápio para o original? Suas mudanças serão perdidas.')) return;
+  CARDAPIO = CARDAPIO_PADRAO.map(i => ({ ...i }));
+  cardapioSujo = true;
+  renderConfigCardapio();
+  renderMenu();
+  atualizarFab();
+  showToast('Cardápio original restaurado — toque em Salvar cardápio para confirmar');
+}
+
+
+// ==========================================
 // INIT
 // ==========================================
 document.getElementById('cartFab').addEventListener('click', abrirCart);
@@ -1794,6 +1955,7 @@ document.getElementById('searchInput').addEventListener('input', e => { termoBus
 
 popularMesas();
 lerParametrosUrl();
+carregarCardapioFirebase();
 renderTabs();
 renderMenu();
 atualizarFab();
