@@ -625,7 +625,7 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
       <div class="field hidden" id="campoMesa">
         <label>Número da mesa</label>
         <select id="numeroMesa"></select>
-        <div class="mesa-dica" id="ocupacaoMesasDica">🔴 ocupada = já tem gente pedindo nessa mesa</div>
+        <div class="mesa-dica" id="ocupacaoMesasDica">🟢 disponível = mesa livre · 🔴 ocupada = já tem gente pedindo nessa mesa</div>
         <label style="margin-top:12px;">Senha da mesa</label>
         <div class="senha-mesa-row">
           <input id="senhaMesaInput" type="text" inputmode="numeric" placeholder="Digite a senha da mesa" autocomplete="off">
@@ -2572,12 +2572,13 @@ async function atualizarOcupacaoMesas(){
     const hoje = hojeStr();
     const ocupadas = {};
     if (snapMesas) snapMesas.forEach(ch => { const m = ch.val(); if (m && m.data === hoje && !m.fechada) ocupadas[ch.key] = true; });
-    if (snapPed) snapPed.forEach(ch => { const p = ch.val(); if (p && p.data === hoje && p.tipo === 'mesa' && p.mesa && p.status !== 'cancelado') ocupadas[String(p.mesa)] = true; });
+    if (snapPed) snapPed.forEach(ch => { const p = ch.val(); if (p && p.data === hoje && p.tipo === 'mesa' && p.mesa && p.status !== 'cancelado' && p.status !== 'entregue') ocupadas[String(p.mesa)] = true; });
     let html = '';
     for (let i = 1; i <= CONFIG.totalMesas; i++) {
       let rotulo = 'Mesa ' + i;
       if (String(sess.mesa) === String(i)) rotulo += ' · sua mesa';
       else if (ocupadas[String(i)]) rotulo += ' 🔴 ocupada';
+      else rotulo += ' 🟢 disponível';
       html += '<option value="' + i + '">' + rotulo + '</option>';
     }
     sel.innerHTML = html;
