@@ -606,9 +606,10 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
     </div>
     <div class="sheet-body">
       <div class="field">
-        <label>Seu nome</label>
+        <label>Seu nome, como podemos te chamar?</label>
         <input id="nomeCliente" type="text" placeholder="Como podemos te chamar?">
       </div>
+      <div class="pedido-obs" id="nomeSalvoHint" style="display:none;">O nome fica salvo neste celular. Se outra pessoa for pedir, <button class="btn-mini" type="button" onclick="trocarNomeCliente()">trocar o nome</button> para o pedido sair no nome dela.</div>
       <div class="field">
         <label>Como vai ser o pedido?</label>
         <div class="tipo-grid">
@@ -1286,6 +1287,7 @@ function abrirCheckout(){
   renderCart();
   document.getElementById('checkoutOverlay').classList.add('show');
   atualizarOcupacaoMesas();
+  atualizarHintNome();
 }
 function fecharCheckout(){ document.getElementById('checkoutOverlay').classList.remove('show'); }
 
@@ -1399,6 +1401,7 @@ async function enviarPedido(){
   };
   salvarPedidoFirebase(pedido);
   if (tipoPedido === 'mesa' && !modoAdmin) salvarSessaoMesaLocal(document.getElementById('numeroMesa').value, (document.getElementById('senhaMesaInput').value || '').trim());
+  if (!modoAdmin && nome) { try { localStorage.setItem('camisa11_cliente_nome', nome); } catch(e){} }
   if (!modoAdmin) {
     const numeroLimpo = CONFIG.whatsappNumero.replace(/[^0-9]/g, '');
     window.open(`https://wa.me/${numeroLimpo}?text=${encodeURIComponent(msg)}`, '_blank');
@@ -1564,7 +1567,7 @@ function renderAdmin(){
     const tipoTxt = p.tipo === 'mesa' ? '🪑 Mesa ' + (p.mesa || '') : p.tipo === 'entrega' ? '🛵 Entrega' : '📦 Retirada';
     return '<div class="pedido-card ' + (p.status === 'novo' ? 'novo' : '') + '" data-key="' + p._key + '">' +
       '<div class="pedido-head"><div><div class="pedido-num">Pedido #' + (p.num || '') + ' · ' + tipoTxt + '</div>' +
-      '<div class="pedido-hora">' + escapeHtml(p.nome || '') + ' · ' + (p.hora || '') + ' ' + (p.data || '') + (p.origem === 'admin' ? ' · feito no balcão' : '') + '</div></div>' +
+      '<div class="pedido-hora">' + escapeHtml(p.nome || '') + ' · ' + (p.hora || '') + ' ' + (p.data || '') + (p.origem === 'admin' ? ' · feito no balcão' : '') + (p.ts ? ' · <span data-espera-ts="' + p.ts + '">⏱️ ' + tempoEsperaTxt(p.ts) + '</span>' : '') + '</div></div>' +
       '<span class="status-badge status-' + p.status + '">' + statusLabel(p.status) + '</span></div>' +
       '<div class="pedido-itens">' + itensHtml + '</div>' +
       (p.obs ? '<div class="pedido-obs">📝 ' + escapeHtml(p.obs) + '</div>' : '') +
@@ -1653,6 +1656,7 @@ function lerParametrosUrl(){
     const mesaParam = params.get('mesa');
     const sess = sessaoMesaLocal();
     if (sess.nome) document.getElementById('nomeCliente').value = sess.nome;
+    else { try { const nomeSalvo = localStorage.getItem('camisa11_cliente_nome'); if (nomeSalvo) document.getElementById('nomeCliente').value = nomeSalvo; } catch(e){} }
     const mesa = mesaParam || sess.mesa;
     if (mesa && Number(mesa) >= 1 && Number(mesa) <= CONFIG.totalMesas) {
       selecionarTipo('mesa');
@@ -1945,24 +1949,27 @@ let abaGarcom = 'pedidos';
 let mesaAbertaGarcom = null;
 
 // ---------- CONTA PEDIDA: aviso fica até o garçom atender ----------
+function detalhesEspetosProntos(p){
+  const m = p.churrasqueiroProntoItens || {};
+  const comMapa = Object.keys(m).sort().filter(nm => (Number(m[nm]) || 0) > 0).map(nm => (Number(m[nm]) || 0) + 'x ' + nm);
+  if (comMapa.length) return comMapa.join(', ');
+  if (p.churrasqueiroPronto) { const porEspeto = {}; dividirPedido(p).espetos.forEach(i => { const nm = String(i.nome || '').trim(); if (nm) porEspeto[nm] = (porEspeto[nm] || 0) + (Number(i.qtd) || 0); }); return Object.keys(porEspeto).sort().map(nm => porEspeto[nm] + 'x ' + nm).join(', '); }
+  return '';
+}
 function renderAlertaProntoGarcom(){
   const box = document.getElementById('alertaProntoGarcom');
   if (!box) return;
   const hoje = hojeStr();
-  const prontos = pedidosAdmin.filter(p => p.data === hoje && p.status !== 'cancelado' && p.status !== 'entregue' && (p.cozinhaPronto || p.churrasqueiroPronto));
-  prontos.sort((a,b) => (b.ts || 0) - (a.ts || 0));
+  const prontos = pedidosAdmin.filter(p => p.data === hoje && p.status !== 'cancelado' && p.status !== 'entregue' && (p.cozinhaPronto || detalhesEspetosProntos(p)));
+  prontos.sort((a,b) => (a.ts || 0) - (b.ts || 0));
   if (!prontos.length) { box.innerHTML = ''; return; }
   box.innerHTML = prontos.map(p => {
     const partes = dividirPedido(p);
     const marmitaPronta = partes.marmitas.length > 0 && p.cozinhaPronto;
-    const espetoPronto = partes.espetos.length > 0 && p.churrasqueiroPronto;
+    const espetoPronto = !!detalhesEspetosProntos(p);
     const tudoPronto = (!partes.marmitas.length || p.cozinhaPronto) && (!partes.espetos.length || p.churrasqueiroPronto);
     const detalhes = [];
-    if (espetoPronto) {
-      const porEspeto = {};
-      partes.espetos.forEach(i => { const nm = String(i.nome || '').trim(); if (nm) porEspeto[nm] = (porEspeto[nm] || 0) + (Number(i.qtd) || 0); });
-      Object.keys(porEspeto).sort().forEach(nm => detalhes.push(porEspeto[nm] + 'x ' + nm));
-    }
+    if (espetoPronto) detalhes.push(detalhesEspetosProntos(p));
     if (marmitaPronta) {
       const nMarmitas = partes.marmitas.reduce((s, i) => s + (Number(i.qtd) || 0), 0);
       detalhes.push(nMarmitas + (nMarmitas === 1 ? ' marmita' : ' marmitas'));
@@ -2570,6 +2577,21 @@ function atualizarChipMesa(){
   chip.classList.add('show');
   atualizarMesaFab();
 }
+function atualizarHintNome(){
+  const hint = document.getElementById('nomeSalvoHint');
+  const campo = document.getElementById('nomeCliente');
+  if (!hint || !campo) return;
+  hint.style.display = campo.value.trim() ? 'block' : 'none';
+}
+function trocarNomeCliente(){
+  try { localStorage.removeItem('camisa11_cliente_nome'); } catch(e){}
+  try { const s = sessaoMesaLocal(); if (s.nome) { s.nome = ''; localStorage.setItem('camisa11_mesa', JSON.stringify(s)); } } catch(e){}
+  const campo = document.getElementById('nomeCliente');
+  campo.value = '';
+  atualizarHintNome();
+  campo.focus();
+  showToast('Digite o nome de quem está pedindo');
+}
 function trocarIdentidade(){
   try { localStorage.removeItem('camisa11_mesa'); } catch(e){}
   document.getElementById('nomeCliente').value = '';
@@ -2855,6 +2877,16 @@ function dividirPedido(p){
   });
   return { espetos, marmitas, outros };
 }
+function tempoEsperaTxt(ts){
+  ts = Number(ts) || 0;
+  if (!ts) return '';
+  const m = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+  return 'há ' + m + ' min';
+}
+function atualizarTemposEspera(){
+  document.querySelectorAll('[data-espera-ts]').forEach(el => { const ts = Number(el.dataset.esperaTs) || 0; if (ts) el.textContent = '⏱️ ' + tempoEsperaTxt(ts); });
+}
+setInterval(atualizarTemposEspera, 30000);
 
 // ---------- WHATSAPP POR DESTINO ----------
 function textoRotaWhats(p, destino){
@@ -3350,7 +3382,7 @@ function renderGarcom(){
     const comOutro = p.garcom && p.garcom !== garcomLogado;
     return '<div class="pedido-card ' + (p.status === 'novo' ? 'novo' : '') + '" data-key="' + p._key + '">' +
       '<div class="pedido-head"><div><div class="pedido-num">Pedido #' + (p.num || '') + ' · ' + tipoTxt + '</div>' +
-      '<div class="pedido-hora">' + escapeHtml(p.nome || '') + ' · ' + (p.hora || '') + '</div></div>' +
+      '<div class="pedido-hora">' + escapeHtml(p.nome || '') + ' · ' + (p.hora || '') + (p.ts ? ' · <span data-espera-ts="' + p.ts + '">⏱️ ' + tempoEsperaTxt(p.ts) + '</span>' : '') + '</div></div>' +
       '<span class="status-badge status-' + p.status + '">' + statusLabel(p.status) + '</span></div>' +
       '<div class="pedido-itens">' + itensHtml + '</div>' +
       (p.obs ? '<div class="pedido-obs">📝 ' + escapeHtml(p.obs) + '</div>' : '') +
@@ -3358,7 +3390,7 @@ function renderGarcom(){
       (entregue && p.entreguePor ? '<div class="pedido-obs">✅ Entregue pelo garçom <b>' + escapeHtml(p.entreguePor) + '</b></div>' : '') +
       (!entregue && p.garcom ? '<div class="pedido-obs">🤝 Com o garçom <b>' + escapeHtml(p.garcom) + '</b></div>' : '') +
       (!entregue && p.cozinhaPronto ? '<div class="pedido-obs">🍲 Marmita pronta' + (p.cozinhaPor ? ' — feita por <b>' + escapeHtml(p.cozinhaPor) + '</b>' : '') + '</div>' : '') +
-      (!entregue && p.churrasqueiroPronto ? '<div class="pedido-obs">🥩 Espetinhos prontos' + (p.churrasqueiroPor ? ' — feitos por <b>' + escapeHtml(p.churrasqueiroPor) + '</b>' : '') + '</div>' : '') +
+      (!entregue && detalhesEspetosProntos(p) ? '<div class="pedido-obs">🥩 Espetinhos prontos: ' + escapeHtml(detalhesEspetosProntos(p)) + (p.churrasqueiroPor ? ' — feitos por <b>' + escapeHtml(p.churrasqueiroPor) + '</b>' : '') + '</div>' : '') +
       '<div class="pedido-acoes">' +
       (!entregue && !comOutro ? '<button class="btn-mini primary" onclick="aceitarPedidoGarcom(\'' + p._key + '\')">Deixa comigo</button>' : '') +
       (!entregue && (comigo || !p.garcom) ? '<button class="btn-mini green" onclick="entregarPedidoGarcom(\'' + p._key + '\')">Entreguei</button>' : '') +
@@ -3411,9 +3443,12 @@ function renderParteView(papel){
   const pendentesEntrega = deHoje.filter(p => p.status !== 'entregue');
   const totaisTipos = {};
   pendentesEntrega.forEach(p => { dividirPedido(p)[campoItens].forEach(i => { const nm = String(i.nome || '').trim(); if (nm) totaisTipos[nm] = (totaisTipos[nm] || 0) + (Number(i.qtd) || 0); }); });
-  const linhasResumoTipos = Object.keys(totaisTipos).sort().map(nm => '<div class="resumo-linha"><span>' + escapeHtml(nm) + '</span><b>×' + totaisTipos[nm] + '</b></div>').join('');
+  const totaisProntos = {};
+  if (papel === 'churrasqueiro') pendentesEntrega.forEach(p => { const m = p.churrasqueiroProntoItens || {}; Object.keys(m).forEach(nm => { totaisProntos[nm] = (totaisProntos[nm] || 0) + (Number(m[nm]) || 0); }); });
+  const linhasResumoTipos = Object.keys(totaisTipos).sort().map(nm => '<div class="resumo-linha"><span>' + escapeHtml(nm) + '</span><b>×' + totaisTipos[nm] + (totaisProntos[nm] ? ' (' + totaisProntos[nm] + ' prontos)' : '') + '</b></div>').join('');
   const resumoTiposHtml = linhasResumoTipos ? '<div class="resumo-tipos"><div class="resumo-titulo">' + (papel === 'cozinha' ? '🍲 Marmitas para entregar' : '🥩 Espetinhos para entregar') + '</div>' + linhasResumoTipos + '</div>' : '';
-  lista.innerHTML = resumoTiposHtml + '<div class="admin-empty" style="margin-bottom:10px;">' + dicaFiltroParte + '</div>' + deHoje.map(p => {
+  const registroProntosHtml = papel === 'churrasqueiro' && linhasResumoTipos ? '<div class="resumo-tipos"><div class="resumo-titulo">✅ Registrar prontos — vai para as mesas que pediram primeiro</div>' + Object.keys(totaisTipos).sort().map(nm => '<div class="resumo-linha"><span>' + escapeHtml(nm) + '</span><span><input type="number" min="0" max="' + totaisTipos[nm] + '" value="' + (prontoQtdDigitado[nm] || 0) + '" data-espeto-pronto="' + escapeHtml(nm) + '" oninput="salvarQtdPronto(this)" style="width:64px;text-align:center;padding:4px;border-radius:6px;border:1px solid var(--line);"> <small>/' + totaisTipos[nm] + '</small></span></div>').join('') + '<button class="btn-mini green" style="width:100%;margin-top:8px;" onclick="registrarProntos()">✅ Registrar prontos</button></div>' : '';
+  lista.innerHTML = resumoTiposHtml + registroProntosHtml + '<div class="admin-empty" style="margin-bottom:10px;">' + dicaFiltroParte + '</div>' + deHoje.map(p => {
     const itens = dividirPedido(p)[campoItens];
     const itensHtml = itens.map(i => '<div>' + i.qtd + 'x ' + escapeHtml(i.nome) + (i.deJantinha ? ' (na jantinha)' : '') + '</div>').join('');
     const tipoTxt = p.tipo === 'mesa' ? '🪑 Mesa ' + (p.mesa || '') : p.tipo === 'entrega' ? '🛵 Entrega' : '📦 Retirada';
@@ -3423,7 +3458,7 @@ function renderParteView(papel){
     const comOutro = por && por !== nomeAtivo;
     return '<div class="pedido-card">' +
       '<div class="pedido-head"><div><div class="pedido-num">Pedido #' + (p.num || '') + ' · ' + tipoTxt + '</div>' +
-      '<div class="pedido-hora">' + escapeHtml(p.nome || '') + ' · ' + (p.hora || '') + '</div></div>' +
+      '<div class="pedido-hora">' + escapeHtml(p.nome || '') + ' · ' + (p.hora || '') + (p.ts ? ' · <span data-espera-ts="' + p.ts + '">⏱️ ' + tempoEsperaTxt(p.ts) + '</span>' : '') + '</div></div>' +
       '<span class="status-badge ' + (pronto ? 'status-pronto' : 'status-novo') + '">' + (pronto ? 'Pronto' : 'A preparar') + '</span></div>' +
       '<div class="pedido-itens">' + itensHtml + '</div>' +
       (p.obs ? '<div class="pedido-obs">📝 ' + escapeHtml(p.obs) + '</div>' : '') +
@@ -3449,6 +3484,49 @@ async function aceitarParte(papel, key){
   try { const u = {}; u[porCampo] = nomeAtivo; u[emCampo] = Date.now(); await fbRef.child(key).update(u); } catch(e){}
   showToast('Pedido #' + (p.num || '') + ' é com você! ' + papelInfo(papel).icone);
 }
+let prontoQtdDigitado = {};
+function salvarQtdPronto(el){ const nm = el.dataset.espetoPronto; if (nm) prontoQtdDigitado[nm] = Math.max(0, Math.floor(Number(el.value) || 0)); }
+function registrarProntos(){
+  if (!nomeAtivo) return;
+  const quantidades = {};
+  document.querySelectorAll('[data-espeto-pronto]').forEach(el => { const nm = el.dataset.espetoPronto; const q = Math.max(0, Math.floor(Number(el.value) || 0)); if (nm && q > 0) quantidades[nm] = q; });
+  const nomes = Object.keys(quantidades);
+  if (!nomes.length) { showToast('Digite a quantidade pronta de algum espeto'); return; }
+  const hoje = hojeStr();
+  const fila = pedidosAdmin.filter(p => p.data === hoje && p.status !== 'cancelado' && p.status !== 'entregue').sort((a,b) => (a.ts || 0) - (b.ts || 0));
+  const afetados = [];
+  const mesasDestino = [];
+  nomes.forEach(nm => {
+    let falta = quantidades[nm];
+    fila.forEach(p => {
+      if (falta <= 0) return;
+      const partes = dividirPedido(p);
+      const pedidoEspeto = partes.espetos.filter(i => String(i.nome || '').trim() === nm).reduce((s, i) => s + (Number(i.qtd) || 0), 0);
+      if (!pedidoEspeto) return;
+      const jaPronto = (p.churrasqueiroProntoItens && p.churrasqueiroProntoItens[nm]) || 0;
+      const aindaFalta = pedidoEspeto - jaPronto;
+      if (aindaFalta <= 0) return;
+      const vai = Math.min(falta, aindaFalta);
+      falta -= vai;
+      const novos = Object.assign({}, p.churrasqueiroProntoItens || {});
+      novos[nm] = jaPronto + vai;
+      p.churrasqueiroProntoItens = novos;
+      p.churrasqueiroPor = nomeAtivo;
+      p.churrasqueiroProntoEm = Date.now();
+      if (partes.espetos.every(i => (novos[String(i.nome || '').trim()] || 0) >= (Number(i.qtd) || 0))) p.churrasqueiroPronto = true;
+      const tudoPronto = (!partes.marmitas.length || p.cozinhaPronto) && (!partes.espetos.length || p.churrasqueiroPronto);
+      if (tudoPronto && (p.status === 'novo' || p.status === 'preparo')) p.status = 'pronto';
+      const rotulo = p.tipo === 'mesa' ? 'Mesa ' + (p.mesa || '') : p.tipo === 'entrega' ? 'Entrega' : 'Retirada';
+      if (!mesasDestino.includes(rotulo)) mesasDestino.push(rotulo);
+      if (!afetados.includes(p)) afetados.push(p);
+    });
+  });
+  if (!afetados.length) { showToast('Nenhum pedido aguardando esses espetos'); return; }
+  renderEquipe(); renderAdmin();
+  afetados.forEach(p => { try { const u = { churrasqueiroProntoItens: p.churrasqueiroProntoItens, churrasqueiroPor: nomeAtivo, churrasqueiroProntoEm: Date.now() }; if (p.churrasqueiroPronto) u.churrasqueiroPronto = true; if (p.status === 'pronto') u.status = 'pronto'; fbRef.child(p._key).update(u); } catch(e){} });
+  nomes.forEach(nm => { delete prontoQtdDigitado[nm]; });
+  showToast('✅ Prontos! Vai para: ' + mesasDestino.join(', '));
+}
 async function marcarPartePronta(papel, key){
   const p = pedidosAdmin.find(x => x._key === key);
   if (!p || !nomeAtivo) return;
@@ -3458,12 +3536,13 @@ async function marcarPartePronta(papel, key){
   if (p[prontoCampo]) return;
   if (p[porCampo] && p[porCampo] !== nomeAtivo) { showToast('Está com ' + p[porCampo]); return; }
   p[prontoCampo] = true; p[porCampo] = nomeAtivo; p[prontoEmCampo] = Date.now();
+  if (papel === 'churrasqueiro') { const m = {}; dividirPedido(p).espetos.forEach(i => { const nm = String(i.nome || '').trim(); if (nm) m[nm] = (m[nm] || 0) + (Number(i.qtd) || 0); }); p.churrasqueiroProntoItens = m; }
   const partesPronto = dividirPedido(p);
   const tudoPronto = (!partesPronto.marmitas.length || p.cozinhaPronto) && (!partesPronto.espetos.length || p.churrasqueiroPronto);
   let virouPronto = false;
   if (tudoPronto && (p.status === 'novo' || p.status === 'preparo')) { p.status = 'pronto'; virouPronto = true; }
   renderEquipe(); renderAdmin();
-  try { const u = {}; u[prontoCampo] = true; u[porCampo] = nomeAtivo; u[prontoEmCampo] = Date.now(); if (virouPronto) u.status = 'pronto'; await fbRef.child(key).update(u); } catch(e){}
+  try { const u = {}; u[prontoCampo] = true; u[porCampo] = nomeAtivo; u[prontoEmCampo] = Date.now(); if (papel === 'churrasqueiro') u.churrasqueiroProntoItens = p.churrasqueiroProntoItens; if (virouPronto) u.status = 'pronto'; await fbRef.child(key).update(u); } catch(e){}
   showToast('Pronto! O admin já foi avisado ✅');
 }
 
