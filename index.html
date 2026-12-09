@@ -1594,7 +1594,7 @@ function renderAdmin(){
     const tipoTxt = p.tipo === 'mesa' ? '🪑 Mesa ' + (p.mesa || '') : p.tipo === 'entrega' ? '🛵 Entrega' : '📦 Retirada';
     return '<div class="pedido-card ' + (p.status === 'novo' ? 'novo' : '') + '" data-key="' + p._key + '">' +
       '<div class="pedido-head"><div><div class="pedido-num">Pedido #' + (p.num || '') + ' · ' + tipoTxt + '</div>' +
-      '<div class="pedido-hora">' + escapeHtml(p.nome || '') + ' · ' + (p.hora || '') + ' ' + (p.data || '') + (p.origem === 'admin' ? ' · feito no balcão' : '') + (p.ts ? ' · <span data-espera-ts="' + p.ts + '">⏱️ ' + tempoEsperaTxt(p.ts) + '</span>' : '') + '</div></div>' +
+      '<div class="pedido-hora">' + escapeHtml(p.nome || '') + ' · ' + VERDE + (p.hora || '') + '</span>' + ' ' + (p.data || '') + (p.origem === 'admin' ? ' · feito no balcão' : '') + (p.ts ? ' · <span data-espera-ts="' + p.ts + VERMELHO + '⏱️ ' + tempoEsperaTxt(p.ts) + '</span>' : '') + '</div></div>' +
       '<span class="status-badge status-' + p.status + '">' + statusLabel(p.status) + '</span></div>' +
       '<div class="pedido-itens">' + itensHtml + '</div>' +
       (p.obs ? '<div class="pedido-obs">📝 ' + escapeHtml(p.obs) + '</div>' : '') +
@@ -2912,13 +2912,18 @@ function dividirPedido(p){
 function tempoEsperaTxt(ts){
   ts = Number(ts) || 0;
   if (!ts) return '';
-  const m = Math.max(0, Math.floor((Date.now() - ts) / 60000));
-  return 'há ' + m + ' min';
+  const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const seg = s % 60;
+  const mm = String(m).padStart(2, '0');
+  const ss = String(seg).padStart(2, '0');
+  return h > 0 ? h + ':' + mm + ':' + ss : mm + ':' + ss;
 }
 function atualizarTemposEspera(){
   document.querySelectorAll('[data-espera-ts]').forEach(el => { const ts = Number(el.dataset.esperaTs) || 0; if (ts) el.textContent = '⏱️ ' + tempoEsperaTxt(ts); });
 }
-setInterval(atualizarTemposEspera, 30000);
+setInterval(atualizarTemposEspera, 1000);
 
 // ---------- WHATSAPP POR DESTINO ----------
 function textoRotaWhats(p, destino){
@@ -3414,7 +3419,7 @@ function renderGarcom(){
     const comOutro = p.garcom && p.garcom !== garcomLogado;
     return '<div class="pedido-card ' + (p.status === 'novo' ? 'novo' : '') + '" data-key="' + p._key + '">' +
       '<div class="pedido-head"><div><div class="pedido-num">Pedido #' + (p.num || '') + ' · ' + tipoTxt + '</div>' +
-      '<div class="pedido-hora">' + escapeHtml(p.nome || '') + ' · ' + (p.hora || '') + (p.ts ? ' · <span data-espera-ts="' + p.ts + '">⏱️ ' + tempoEsperaTxt(p.ts) + '</span>' : '') + '</div></div>' +
+      '<div class="pedido-hora">' + escapeHtml(p.nome || '') + ' · ' + VERDE + (p.hora || '') + '</span>' + (p.ts ? ' · <span data-espera-ts="' + p.ts + VERMELHO + '⏱️ ' + tempoEsperaTxt(p.ts) + '</span>' : '') + '</div></div>' +
       '<span class="status-badge status-' + p.status + '">' + statusLabel(p.status) + '</span></div>' +
       '<div class="pedido-itens">' + itensHtml + '</div>' +
       (p.obs ? '<div class="pedido-obs">📝 ' + escapeHtml(p.obs) + '</div>' : '') +
@@ -3490,7 +3495,7 @@ function renderParteView(papel){
     const comOutro = por && por !== nomeAtivo;
     return '<div class="pedido-card">' +
       '<div class="pedido-head"><div><div class="pedido-num">Pedido #' + (p.num || '') + ' · ' + tipoTxt + '</div>' +
-      '<div class="pedido-hora">' + escapeHtml(p.nome || '') + ' · ' + (p.hora || '') + (p.ts ? ' · <span data-espera-ts="' + p.ts + '">⏱️ ' + tempoEsperaTxt(p.ts) + '</span>' : '') + '</div></div>' +
+      '<div class="pedido-hora">' + escapeHtml(p.nome || '') + ' · ' + VERDE + (p.hora || '') + '</span>' + (p.ts ? ' · <span data-espera-ts="' + p.ts + VERMELHO + '⏱️ ' + tempoEsperaTxt(p.ts) + '</span>' : '') + '</div></div>' +
       '<span class="status-badge ' + (pronto ? 'status-pronto' : 'status-novo') + '">' + (pronto ? 'Pronto' : 'A preparar') + '</span></div>' +
       '<div class="pedido-itens">' + itensHtml + '</div>' +
       (p.obs ? '<div class="pedido-obs">📝 ' + escapeHtml(p.obs) + '</div>' : '') +
