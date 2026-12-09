@@ -271,6 +271,21 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
 .cart-fab .fab-left, .cart-fab #fabTotal{position:relative;z-index:1;}
 .cart-fab .fab-left{display:flex;align-items:center;gap:10px;}
 .cart-fab .badge{background:rgba(255,255,255,.3);width:23px;height:23px;border-radius:100px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;}
+.mesa-fab{
+  position:fixed;left:16px;bottom:90px;z-index:45;
+  width:56px;height:56px;border-radius:100px;
+  background:linear-gradient(135deg,#ff8a3d,#ff5a1f);display:none;align-items:center;justify-content:center;
+  color:#fff;font-size:24px;box-shadow:0 8px 22px rgba(255,90,31,.45);
+  border:2px solid rgba(255,255,255,.15);cursor:pointer;font-family:'Inter';
+}
+.mesa-fab.show{display:flex;}
+.mesa-fab:active{transform:scale(.94);}
+.mesa-fab-num{
+  position:absolute;top:-6px;right:-6px;background:#fff;color:#e2480a;
+  font-size:11px;font-weight:800;min-width:20px;height:20px;border-radius:100px;
+  display:flex;align-items:center;justify-content:center;padding:0 4px;
+  box-shadow:0 2px 8px rgba(0,0,0,.3);
+}
 .whatsapp-float{
   position:fixed;right:16px;bottom:90px;z-index:45;
   width:52px;height:52px;border-radius:100px;
@@ -541,6 +556,9 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
   <span id="fabTotal">R$ 0,00</span>
 </button>
 
+<!-- BOLA FLUTUANTE DA MESA (cliente) -->
+<button class="mesa-fab" id="mesaFab" onclick="abrirPedidoMesa()" aria-label="Ver o pedido da mesa"><i class="fa-solid fa-chair"></i><span class="mesa-fab-num" id="mesaFabNum"></span></button>
+
 <a class="whatsapp-float" href="https://wa.me/5561994149698" target="_blank" rel="noopener noreferrer" aria-label="Falar com atendente">
   <i class="fab fa-whatsapp"></i>
 </a>
@@ -590,6 +608,7 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
       <div class="field hidden" id="campoMesa">
         <label>Número da mesa</label>
         <select id="numeroMesa"></select>
+        <div class="mesa-dica" id="ocupacaoMesasDica">🔴 ocupada = já tem gente pedindo nessa mesa</div>
         <label style="margin-top:12px;">Senha da mesa</label>
         <div class="senha-mesa-row">
           <input id="senhaMesaInput" type="text" inputmode="numeric" placeholder="Digite a senha da mesa" autocomplete="off">
@@ -779,6 +798,10 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
       <div class="stat-box"><b id="garcomStatAbertos">0</b><span id="garcomStatAbertosLabel">a entregar</span></div>
       <div class="stat-box"><b id="garcomStatEntregues">0</b><span id="garcomStatEntreguesLabel">entregues hoje</span></div>
     </div>
+    <div class="admin-tabs" id="garcomTabs" style="display:none;">
+      <button class="admin-tab active" data-aba-garcom="pedidos" onclick="mostrarAbaGarcom('pedidos')">Pedidos</button>
+      <button class="admin-tab" data-aba-garcom="mesas" onclick="mostrarAbaGarcom('mesas')">Mesas</button>
+    </div>
     <div id="garcomLista"></div>
     <div style="margin-top:18px;text-align:center;">
       <button class="btn-mini" onclick="encerrarSessaoEquipe()">Encerrar sessão neste celular</button>
@@ -823,6 +846,23 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
     </div>
     <div class="sheet-footer" id="minhaContaFooter" style="display:none;">
       <button class="btn-primary btn-whats" onclick="pedirConta()"><i class="fa-solid fa-receipt"></i> Pedir a conta</button>
+    </div>
+  </div>
+</div>
+
+<!-- PEDIDO DA MESA (bola flutuante do cliente) -->
+<div class="overlay" id="pedidoMesaOverlay">
+  <div class="sheet">
+    <div class="sheet-header">
+      <h2 id="pedidoMesaTitulo">🪑 Pedido da mesa</h2>
+      <button onclick="fecharPedidoMesa()"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div class="sheet-body">
+      <div id="pedidoMesaConteudo"></div>
+    </div>
+    <div class="sheet-footer" id="pedidoMesaFooter" style="display:none;">
+      <button class="btn-primary btn-whats" id="pedidoMesaContaBtn" onclick="pedirContaDaMesa()"><i class="fa-solid fa-receipt"></i> Pedir a conta</button>
+      <button class="btn-mini" onclick="atualizarPedidoMesa()" style="width:100%;margin-top:8px;">🔄 Atualizar</button>
     </div>
   </div>
 </div>
@@ -1177,6 +1217,7 @@ function abrirCheckout(){
   fecharCart();
   renderCart();
   document.getElementById('checkoutOverlay').classList.add('show');
+  atualizarOcupacaoMesas();
 }
 function fecharCheckout(){ document.getElementById('checkoutOverlay').classList.remove('show'); }
 
@@ -1192,7 +1233,7 @@ function selecionarTipo(tipo){
   document.querySelectorAll('.tipo-btn[data-tipo]').forEach(b => b.classList.toggle('active', b.dataset.tipo === tipo));
   document.getElementById('campoEndereco').classList.toggle('hidden', tipo !== 'entrega');
   document.getElementById('campoMesa').classList.toggle('hidden', tipo !== 'mesa');
-  if (tipo === 'mesa') atualizarDicaSenhaMesa();
+  if (tipo === 'mesa') { atualizarDicaSenhaMesa(); atualizarOcupacaoMesas(); }
 }
 
 function showToast(msg){
@@ -1298,6 +1339,7 @@ async function enviarPedido(){
   fecharCheckout();
   renderMenu();
   atualizarFab();
+  atualizarChipMesa();
   document.getElementById('nomeCliente').value = '';
   document.getElementById('obsPedido').value = '';
   document.getElementById('enderecoEntrega').value = '';
@@ -1798,6 +1840,195 @@ async function verMinhaConta(){
   }
 }
 
+// ==========================================
+// MESA: garçom vê a mesa inteira, cliente vê
+// mesas ocupadas e a bola flutuante do pedido
+// da mesa (com pedir a conta).
+// ==========================================
+let abaGarcom = 'pedidos';
+let mesaAbertaGarcom = null;
+
+function mostrarAbaGarcom(aba){
+  abaGarcom = aba;
+  mesaAbertaGarcom = null;
+  document.querySelectorAll('[data-aba-garcom]').forEach(b => b.classList.toggle('active', b.dataset.abaGarcom === aba));
+  renderGarcom();
+}
+
+function alternarMesaGarcom(n){
+  mesaAbertaGarcom = (mesaAbertaGarcom === String(n)) ? null : String(n);
+  renderGarcom();
+}
+
+function renderMesasGarcom(lista, hoje){
+  const numeros = {};
+  Object.keys(mesasState).forEach(n => { const m = mesasState[n]; if (m && m.data === hoje && !m.fechada) numeros[n] = true; });
+  pedidosAdmin.forEach(p => { if (p.data === hoje && p.tipo === 'mesa' && p.mesa) numeros[String(p.mesa)] = true; });
+  const mesas = Object.keys(numeros).sort((a,b) => Number(a) - Number(b));
+  if (!mesas.length) { lista.innerHTML = '<div class="admin-empty">Nenhuma mesa aberta hoje.</div>'; return; }
+  lista.innerHTML = mesas.map(n => {
+    const mesa = mesasState[n] || {};
+    const pedidosMesa = pedidosAdmin.filter(p => p.data === hoje && p.tipo === 'mesa' && String(p.mesa) === String(n) && p.status !== 'cancelado');
+    const pessoas = {};
+    pedidosMesa.forEach(p => {
+      const nome = ((p.nome || '').trim() || 'Sem nome');
+      if (!pessoas[nome]) pessoas[nome] = { total: 0, itens: 0 };
+      pessoas[nome].total += (p.total || 0);
+      pessoas[nome].itens += (p.totalItens || 0);
+    });
+    const totalMesa = Object.values(pessoas).reduce((s, x) => s + x.total, 0);
+    const aberta = mesaAbertaGarcom === String(n);
+    let html = '<div class="pedido-card' + (mesa.contaPedida ? ' novo' : '') + '" onclick="alternarMesaGarcom(\'' + n + '\')" style="cursor:pointer;">' +
+      '<div class="pedido-head"><div><div class="pedido-num">🪑 Mesa ' + n + '</div>' +
+      '<div class="pedido-hora">' + Object.keys(pessoas).length + ' pessoa(s) · ' + pedidosMesa.length + ' pedido(s) — toque para ver tudo</div></div>' +
+      '<span class="status-badge ' + (mesa.contaPedida ? 'status-novo' : 'status-pronto') + '">' + (mesa.contaPedida ? '🔴 Conta pedida!' : formatMoney(totalMesa)) + '</span></div>';
+    if (aberta) {
+      html += '<div style="margin-top:10px;" onclick="event.stopPropagation()">';
+      Object.keys(pessoas).forEach(nome => {
+        html += '<div style="font-weight:800;font-size:13.5px;margin:10px 0 2px;">' + escapeHtml(nome) + ' — ' + formatMoney(pessoas[nome].total) + '</div>';
+        pedidosMesa.filter(p => ((p.nome || '').trim() || 'Sem nome') === nome).forEach(p => {
+          (p.itens || []).forEach(i => { html += '<div style="font-size:13px;">' + i.qtd + 'x ' + escapeHtml(i.nome) + ' — ' + formatMoney(i.preco * i.qtd) + '</div>'; });
+          if (p.status === 'entregue' && p.entreguePor) html += '<div style="font-size:12px;color:#7ee2a8;">✅ Entregue pelo garçom ' + escapeHtml(p.entreguePor) + '</div>';
+          else if (p.garcom) html += '<div style="font-size:12px;color:var(--ash);">🤝 Com o garçom ' + escapeHtml(p.garcom) + '</div>';
+          const entregue = p.status === 'entregue';
+          const comigo = p.garcom && p.garcom === garcomLogado;
+          const comOutro = p.garcom && p.garcom !== garcomLogado;
+          html += '<div class="pedido-acoes">' +
+            (!entregue && !comOutro ? '<button class="btn-mini primary" onclick="aceitarPedidoGarcom(\'' + p._key + '\')">Deixa comigo</button>' : '') +
+            (!entregue && (comigo || !p.garcom) ? '<button class="btn-mini green" onclick="entregarPedidoGarcom(\'' + p._key + '\')">Entreguei</button>' : '') +
+            (comOutro && !entregue ? '<span style="font-size:12px;color:var(--ash);align-self:center;">Está com ' + escapeHtml(p.garcom) + '</span>' : '') +
+            '</div>';
+        });
+      });
+      html += '<div class="pedido-total"><span>Total da mesa</span><span>' + formatMoney(totalMesa) + '</span></div></div>';
+    }
+    return html + '</div>';
+  }).join('');
+}
+
+// ---------- MESAS OCUPADAS (cliente, no checkout) ----------
+async function atualizarOcupacaoMesas(){
+  const sel = document.getElementById('numeroMesa');
+  if (!sel) return;
+  const atual = sel.value;
+  const sess = sessaoMesaLocal();
+  if (!initFirebase()) return;
+  try {
+    const refMesas = getMesasRef();
+    const resultados = await Promise.all([
+      refMesas ? refMesas.once('value') : Promise.resolve(null),
+      fbRef.orderByChild('ts').limitToLast(300).once('value')
+    ]);
+    const snapMesas = resultados[0], snapPed = resultados[1];
+    const hoje = hojeStr();
+    const ocupadas = {};
+    if (snapMesas) snapMesas.forEach(ch => { const m = ch.val(); if (m && m.data === hoje && !m.fechada) ocupadas[ch.key] = true; });
+    if (snapPed) snapPed.forEach(ch => { const p = ch.val(); if (p && p.data === hoje && p.tipo === 'mesa' && p.mesa && p.status !== 'cancelado') ocupadas[String(p.mesa)] = true; });
+    let html = '';
+    for (let i = 1; i <= CONFIG.totalMesas; i++) {
+      let rotulo = 'Mesa ' + i;
+      if (String(sess.mesa) === String(i)) rotulo += ' · sua mesa';
+      else if (ocupadas[String(i)]) rotulo += ' 🔴 ocupada';
+      html += '<option value="' + i + '">' + rotulo + '</option>';
+    }
+    sel.innerHTML = html;
+    if (atual) sel.value = atual;
+    else if (sess.mesa) sel.value = sess.mesa;
+  } catch(e){}
+}
+
+// ---------- BOLA FLUTUANTE DA MESA (cliente) ----------
+function atualizarMesaFab(){
+  const fab = document.getElementById('mesaFab');
+  if (!fab) return;
+  let mesa = null;
+  try { mesa = new URLSearchParams(location.search).get('mesa') || sessaoMesaLocal().mesa; } catch(e){}
+  if (!mesa) { fab.classList.remove('show'); return; }
+  document.getElementById('mesaFabNum').textContent = mesa;
+  fab.classList.add('show');
+}
+
+async function abrirPedidoMesa(){
+  const sess = sessaoMesaLocal();
+  let mesa = null;
+  try { mesa = new URLSearchParams(location.search).get('mesa') || sess.mesa; } catch(e){}
+  if (!mesa) { showToast('Você ainda não está em uma mesa'); return; }
+  window._pedidoMesaAtual = { mesa: mesa, nome: sess.nome || '' };
+  document.getElementById('pedidoMesaTitulo').textContent = '🪑 Pedido da Mesa ' + mesa;
+  document.getElementById('pedidoMesaOverlay').classList.add('show');
+  await atualizarPedidoMesa();
+}
+function fecharPedidoMesa(){ document.getElementById('pedidoMesaOverlay').classList.remove('show'); }
+
+async function atualizarPedidoMesa(){
+  const atual = window._pedidoMesaAtual;
+  const box = document.getElementById('pedidoMesaConteudo');
+  const footer = document.getElementById('pedidoMesaFooter');
+  if (!atual || !box) return;
+  if (!initFirebase()) { box.innerHTML = '<div class="admin-empty">Sem conexão para buscar o pedido da mesa.</div>'; footer.style.display = 'none'; return; }
+  box.innerHTML = '<div class="admin-empty">Buscando o pedido da mesa...</div>';
+  try {
+    const snap = await fbRef.orderByChild('ts').limitToLast(300).once('value');
+    const hoje = hojeStr();
+    const pedidosMesa = [];
+    snap.forEach(ch => { const p = ch.val(); if (p && p.data === hoje && p.tipo === 'mesa' && String(p.mesa) === String(atual.mesa) && p.status !== 'cancelado') pedidosMesa.push(p); });
+    pedidosMesa.sort((a,b) => (a.ts || 0) - (b.ts || 0));
+    let contaPedida = false;
+    try {
+      const refMesas = getMesasRef();
+      if (refMesas) { const sm = await refMesas.child(atual.mesa).once('value'); const mv = sm.val(); contaPedida = !!(mv && mv.data === hoje && mv.contaPedida && !mv.fechada); }
+    } catch(e){}
+    const btnConta = document.getElementById('pedidoMesaContaBtn');
+    if (!pedidosMesa.length) {
+      box.innerHTML = '<div class="admin-empty">Nenhum pedido na Mesa ' + atual.mesa + ' ainda.<br>Quando alguém da mesa pedir, aparece aqui.</div>';
+      footer.style.display = 'block';
+      if (btnConta) btnConta.style.display = 'none';
+      return;
+    }
+    const pessoas = {};
+    pedidosMesa.forEach(p => {
+      const nome = ((p.nome || '').trim() || 'Sem nome');
+      if (!pessoas[nome]) pessoas[nome] = { total: 0, pedidos: [] };
+      pessoas[nome].total += (p.total || 0);
+      pessoas[nome].pedidos.push(p);
+    });
+    let totalMesa = 0, html = '';
+    Object.keys(pessoas).forEach(nome => {
+      const g = pessoas[nome];
+      totalMesa += g.total;
+      const ehVoce = atual.nome && nome.toLowerCase() === atual.nome.toLowerCase();
+      html += '<div style="margin-bottom:12px;"><div style="font-weight:800;font-size:14px;">' + escapeHtml(nome) + (ehVoce ? ' (você)' : '') + ' — ' + formatMoney(g.total) + '</div>';
+      g.pedidos.forEach(p => {
+        if (p.status === 'entregue' && p.entreguePor) html += '<div style="font-size:12px;color:#7ee2a8;">✅ Entregue pelo garçom ' + escapeHtml(p.entreguePor) + '</div>';
+        else if (p.garcom) html += '<div style="font-size:12px;color:var(--ash);">🤝 Com o garçom ' + escapeHtml(p.garcom) + '</div>';
+        if (p.cozinhaPronto) html += '<div style="font-size:12px;color:#7ee2a8;">🍲 Marmitas prontas</div>';
+        if (p.churrasqueiroPronto) html += '<div style="font-size:12px;color:#7ee2a8;">🥩 Espetinhos prontos</div>';
+        (p.itens || []).forEach(i => { html += '<div style="font-size:13px;">' + i.qtd + 'x ' + escapeHtml(i.nome) + ' — ' + formatMoney(i.preco * i.qtd) + '</div>'; });
+      });
+      html += '</div>';
+    });
+    html += '<div class="pedido-total"><span>Total da mesa</span><span>' + formatMoney(totalMesa) + '</span></div>';
+    if (contaPedida) html += '<div style="margin-top:10px;font-size:13px;color:#ffb020;">🧾 Conta já pedida — o garçom está a caminho!</div>';
+    box.innerHTML = html;
+    footer.style.display = 'block';
+    if (btnConta) btnConta.style.display = contaPedida ? 'none' : 'block';
+  } catch(e){
+    box.innerHTML = '<div class="admin-empty">Não consegui buscar o pedido da mesa. Tenta de novo.</div>';
+  }
+}
+
+async function pedirContaDaMesa(){
+  const atual = window._pedidoMesaAtual;
+  if (!atual) return;
+  const ref = getMesasRef();
+  if (!ref) { showToast('Sem conexão. Chama o garçom!'); return; }
+  try {
+    await ref.child(atual.mesa).update({ contaPedida: true, contaPedidaPor: atual.nome || ('Mesa ' + atual.mesa), contaPedidaEm: Date.now(), data: hojeStr() });
+    showToast('Conta pedida! O garçom já foi avisado 👍');
+    fecharPedidoMesa();
+  } catch(e){ showToast('Não consegui avisar. Chama o garçom!'); }
+}
+
 async function pedirConta(){
   const atual = window._minhaContaAtual;
   if (!atual) return;
@@ -1815,7 +2046,7 @@ function iniciarEscutaMesas(){
   const ref = getMesasRef();
   if (!ref || ref._c11ouvindo) return;
   ref._c11ouvindo = true;
-  ref.on('child_added', snap => { mesasState[snap.key] = snap.val() || {}; renderMesasAdmin(); });
+  ref.on('child_added', snap => { mesasState[snap.key] = snap.val() || {}; renderMesasAdmin(); if (papelAtivo) renderEquipe(); });
   ref.on('child_changed', snap => {
     const antes = mesasState[snap.key] || {};
     mesasState[snap.key] = snap.val() || {};
@@ -1824,8 +2055,9 @@ function iniciarEscutaMesas(){
       showToast('🪑 Mesa ' + snap.key + ' pediu a conta!');
     }
     renderMesasAdmin();
+    if (papelAtivo) renderEquipe();
   });
-  ref.on('child_removed', snap => { delete mesasState[snap.key]; renderMesasAdmin(); });
+  ref.on('child_removed', snap => { delete mesasState[snap.key]; renderMesasAdmin(); if (papelAtivo) renderEquipe(); });
 }
 
 function mostrarAbaAdmin(aba){
@@ -1911,6 +2143,7 @@ async function fecharMesa(n){
 
 document.getElementById('numeroMesa').addEventListener('change', atualizarDicaSenhaMesa);
 document.getElementById('minhaContaOverlay').addEventListener('click', e => { if (e.target.id === 'minhaContaOverlay') fecharMinhaConta(); });
+document.getElementById('pedidoMesaOverlay').addEventListener('click', e => { if (e.target.id === 'pedidoMesaOverlay') fecharPedidoMesa(); });
 
 
 // ==========================================
@@ -1923,9 +2156,10 @@ function atualizarChipMesa(){
   const sess = sessaoMesaLocal();
   let mesa = null;
   try { mesa = new URLSearchParams(location.search).get('mesa') || sess.mesa; } catch(e){}
-  if (!mesa) { chip.classList.remove('show'); return; }
+  if (!mesa) { chip.classList.remove('show'); atualizarMesaFab(); return; }
   document.getElementById('mesaChipNum').textContent = 'Mesa ' + mesa + (sess.nome ? ' · ' + sess.nome : '');
   chip.classList.add('show');
+  atualizarMesaFab();
 }
 function trocarIdentidade(){
   try { localStorage.removeItem('camisa11_mesa'); } catch(e){}
@@ -2624,6 +2858,10 @@ function entrarEquipe(papel, nome){
   document.body.style.overflow = 'hidden';
   atualizarBotaoEquipe();
   iniciarEscutaAdmin();
+  iniciarEscutaMesas();
+  abaGarcom = 'pedidos';
+  mesaAbertaGarcom = null;
+  document.getElementById('garcomTabs').style.display = papel === 'garcom' ? 'flex' : 'none';
   renderEquipe();
 }
 function sairEquipe(){
@@ -2661,6 +2899,7 @@ function renderGarcom(){
   deHoje.sort((a,b) => (b.ts || 0) - (a.ts || 0));
   document.getElementById('garcomStatAbertos').textContent = deHoje.filter(p => p.status !== 'entregue').length;
   document.getElementById('garcomStatEntregues').textContent = deHoje.filter(p => p.status === 'entregue').length;
+  if (abaGarcom === 'mesas') { renderMesasGarcom(lista, hoje); return; }
   if (!deHoje.length) { lista.innerHTML = '<div class="admin-empty">Nenhum pedido hoje ainda.<br>Quando chegar um pedido, ele aparece aqui.</div>'; return; }
   lista.innerHTML = deHoje.map(p => {
     const itensHtml = (p.itens || []).map(i => '<div>' + i.qtd + 'x ' + escapeHtml(i.nome) + '</div>').join('');
