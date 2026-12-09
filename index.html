@@ -730,6 +730,7 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
         <input id="novaSenhaAdmin" type="text" placeholder="Nova senha" autocomplete="off">
       </div>
       <button class="btn-mini" onclick="trocarSenhaAdmin()" style="width:100%;">Salvar nova senha</button>
+      <div class="pedido-obs" id="senhaAdminAtual" style="margin-top:10px;"></div>
       <p style="color:var(--ash);font-size:11.5px;margin-top:10px;line-height:1.5;">A senha inicial é <b>camisa11</b>. Troque por uma senha só sua. Ela fica salva neste aparelho.</p>
     </div>
   </div>
@@ -1457,6 +1458,8 @@ function entrarAdmin(){
   iniciarEscutaMesas();
   renderAdmin();
   reconectarImpressorasSalvas();
+  const s = document.getElementById('senhaAdminAtual');
+  if (s) s.innerHTML = '🔑 Senha atual do admin neste aparelho: <b>' + escapeHtml(senhaAdmin()) + '</b>';
 }
 function sairAdmin(){
   adminLogado = false;
@@ -1468,6 +1471,8 @@ function trocarSenhaAdmin(){
   if (v.length < 4) { showToast('A senha precisa ter pelo menos 4 caracteres'); return; }
   try { localStorage.setItem('camisa11_admin_senha', v); } catch(e){}
   document.getElementById('novaSenhaAdmin').value = '';
+  const s = document.getElementById('senhaAdminAtual');
+  if (s) s.innerHTML = '🔑 Senha atual do admin neste aparelho: <b>' + escapeHtml(v) + '</b>';
   showToast('Senha do admin trocada!');
 }
 
@@ -2439,7 +2444,8 @@ function renderEquipeAdmin(){
       '<div class="field"><label>Senha</label><input id="cfgEquipeSenha-' + pp.id + '" type="text" placeholder="Senha que ele usa no celular dele" autocomplete="off"></div>' +
       '<div style="margin-bottom:10px;"><button class="btn-mini primary" onclick="adicionarMembroEquipe(\'' + pp.id + '\')" style="width:100%;">+ Cadastrar ' + pp.titulo.toLowerCase() + '</button></div>' +
       '<div>' + (lista.length ? lista.map(m =>
-        '<div class="cfg-print-row"><div style="flex:1;min-width:0;"><div class="cfg-print-nome">' + pp.icone + ' ' + escapeHtml(m.nome) + ' <span style="color:var(--ash);font-weight:400;">(' + (m.status === 'pendente' ? 'aguardando aprovação' : 'aprovado') + ')</span></div></div>' +
+        '<div class="cfg-print-row"><div style="flex:1;min-width:0;"><div class="cfg-print-nome">' + pp.icone + ' ' + escapeHtml(m.nome) + ' <span style="color:var(--ash);font-weight:400;">(' + (m.status === 'pendente' ? 'aguardando aprovação' : 'aprovado') + ')</span></div>' +
+        '<div class="cfg-print-status">🔑 Senha: <b style="color:var(--cream);">' + escapeHtml(m.senha || '') + '</b> (só você vê)</div></div>' +
         (m.status === 'pendente'
           ? '<button class="btn-mini green" onclick="aprovarMembroEquipe(\'' + pp.id + '\',\'' + m._key + '\')">Aceitar</button><button class="btn-mini" onclick="recusarMembroEquipe(\'' + pp.id + '\',\'' + m._key + '\')">Recusar</button>'
           : '<button class="btn-mini" onclick="removerMembroEquipe(\'' + pp.id + '\',\'' + m._key + '\')">Remover</button>') +
