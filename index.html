@@ -294,6 +294,10 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
   margin-bottom:10px;box-shadow:0 6px 18px rgba(229,72,77,.4);
 }
 #alertaNovoPedidoEquipe{position:sticky;top:0;z-index:5;}
+.resumo-tipos{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px;}
+.resumo-titulo{font-weight:800;font-size:14px;margin-bottom:8px;}
+.resumo-linha{display:flex;justify-content:space-between;gap:10px;padding:4px 0;font-size:14px;border-top:1px solid var(--line);}
+.resumo-linha:first-of-type{border-top:none;}
 .historico-fab{left:auto;right:16px;bottom:16px;}
 .pag-pessoa{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;cursor:pointer;background:var(--surface);}
 .pag-pessoa.sel{border-color:var(--ember);background:rgba(255,90,31,.08);}
@@ -3331,7 +3335,12 @@ function renderParteView(papel){
   document.getElementById('garcomStatEntregues').textContent = deHoje.filter(p => p[prontoCampo]).length;
   if (!deHoje.length) { lista.innerHTML = '<div class="admin-empty">Nenhum pedido com ' + (papel === 'cozinha' ? 'marmita' : 'espetinho') + ' hoje ainda.<br>Quando chegar um, ele aparece aqui.</div>'; return; }
   const dicaFiltroParte = papel === 'cozinha' ? 'Mostrando só as marmitas (jantinhas) — os espetinhos avulsos são feitos pelo churrasqueiro.' : 'Mostrando só os espetinhos — as jantinhas (marmitas) são feitas pela cozinha.';
-  lista.innerHTML = '<div class="admin-empty" style="margin-bottom:10px;">' + dicaFiltroParte + '</div>' + deHoje.map(p => {
+  const pendentesEntrega = deHoje.filter(p => p.status !== 'entregue');
+  const totaisTipos = {};
+  pendentesEntrega.forEach(p => { dividirPedido(p)[campoItens].forEach(i => { const nm = String(i.nome || '').trim(); if (nm) totaisTipos[nm] = (totaisTipos[nm] || 0) + (Number(i.qtd) || 0); }); });
+  const linhasResumoTipos = Object.keys(totaisTipos).sort().map(nm => '<div class="resumo-linha"><span>' + escapeHtml(nm) + '</span><b>×' + totaisTipos[nm] + '</b></div>').join('');
+  const resumoTiposHtml = linhasResumoTipos ? '<div class="resumo-tipos"><div class="resumo-titulo">' + (papel === 'cozinha' ? '🍲 Marmitas para entregar' : '🥩 Espetinhos para entregar') + '</div>' + linhasResumoTipos + '</div>' : '';
+  lista.innerHTML = resumoTiposHtml + '<div class="admin-empty" style="margin-bottom:10px;">' + dicaFiltroParte + '</div>' + deHoje.map(p => {
     const itens = dividirPedido(p)[campoItens];
     const itensHtml = itens.map(i => '<div>' + i.qtd + 'x ' + escapeHtml(i.nome) + '</div>').join('');
     const tipoTxt = p.tipo === 'mesa' ? '🪑 Mesa ' + (p.mesa || '') : p.tipo === 'entrega' ? '🛵 Entrega' : '📦 Retirada';
