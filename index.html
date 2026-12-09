@@ -811,6 +811,7 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
   </div>
   <div class="admin-body">
     <div id="alertaContaGarcom"></div>
+    <div id="alertaProntoGarcom"></div>
     <button id="alertaNovoPedidoEquipe" class="alerta-novo-pedido pisca-verde" style="display:none;" onclick="verNovoPedidoEquipe()">🔔 Novo pedido! Toque para ver</button>
     <div class="admin-stats">
       <div class="stat-box"><b id="garcomStatAbertos">0</b><span id="garcomStatAbertosLabel">a entregar</span></div>
@@ -1513,7 +1514,18 @@ function iniciarEscutaAdmin(){
     const p = snap.val(); if (!p) return;
     p._key = snap.key;
     const i = pedidosAdmin.findIndex(x => x._key === p._key);
-    if (i >= 0) { pedidosAdmin[i] = p; renderAdmin(); if (papelAtivo) renderEquipe(); }
+    if (i >= 0) {
+      const antes = pedidosAdmin[i];
+      const cozinhaFicouPronta = !antes.cozinhaPronto && p.cozinhaPronto;
+      const espetoFicouPronto = !antes.churrasqueiroPronto && p.churrasqueiroPronto;
+      pedidosAdmin[i] = p; renderAdmin(); if (papelAtivo) renderEquipe();
+      if (papelAtivo === 'garcom' && p.status !== 'entregue' && (cozinhaFicouPronta || espetoFicouPronto)) {
+        const onde = p.tipo === 'mesa' ? 'Mesa ' + (p.mesa || '') : p.tipo === 'entrega' ? 'Entrega' : 'Retirada';
+        const oque = (cozinhaFicouPronta && espetoFicouPronto) ? 'a marmita e o churrasco' : cozinhaFicouPronta ? 'a marmita' : 'o churrasco';
+        beepNovoPedido();
+        showToast('🍖 ' + onde + ' · Pedido #' + (p.num || '') + ' — ' + oque + ' pronto! Venha buscar');
+      }
+    }
   });
   fbRef.orderByChild('ts').limitToLast(200).once('value', () => { fbCargaInicial = true; });
 }
@@ -1933,6 +1945,40 @@ let abaGarcom = 'pedidos';
 let mesaAbertaGarcom = null;
 
 // ---------- CONTA PEDIDA: aviso fica até o garçom atender ----------
+function renderAlertaProntoGarcom(){
+  const box = document.getElementById('alertaProntoGarcom');
+  if (!box) return;
+  const hoje = hojeStr();
+  const prontos = pedidosAdmin.filter(p => p.data === hoje && p.status !== 'cancelado' && p.status !== 'entregue' && (p.cozinhaPronto || p.churrasqueiroPronto));
+  prontos.sort((a,b) => (b.ts || 0) - (a.ts || 0));
+  if (!prontos.length) { box.innerHTML = ''; return; }
+  box.innerHTML = prontos.map(p => {
+    const partes = dividirPedido(p);
+    const marmitaPronta = partes.marmitas.length > 0 && p.cozinhaPronto;
+    const espetoPronto = partes.espetos.length > 0 && p.churrasqueiroPronto;
+    const tudoPronto = (!partes.marmitas.length || p.cozinhaPronto) && (!partes.espetos.length || p.churrasqueiroPronto);
+    const detalhes = [];
+    if (espetoPronto) {
+      const porEspeto = {};
+      partes.espetos.forEach(i => { const nm = String(i.nome || '').trim(); if (nm) porEspeto[nm] = (porEspeto[nm] || 0) + (Number(i.qtd) || 0); });
+      Object.keys(porEspeto).sort().forEach(nm => detalhes.push(porEspeto[nm] + 'x ' + nm));
+    }
+    if (marmitaPronta) {
+      const nMarmitas = partes.marmitas.reduce((s, i) => s + (Number(i.qtd) || 0), 0);
+      detalhes.push(nMarmitas + (nMarmitas === 1 ? ' marmita' : ' marmitas'));
+    }
+    const onde = p.tipo === 'mesa' ? 'Mesa ' + (p.mesa || '') : p.tipo === 'entrega' ? 'Entrega' : 'Retirada';
+    const titulo = tudoPronto ? 'Pedido pronto! Venha buscar a marmita e o churrasco' : 'Pronto para buscar';
+    return '<button class="alerta-novo-pedido pisca-verde" style="margin-bottom:8px;" onclick="verPedidoProntoGarcom(\'' + p._key + '\')">🍖 ' + onde + ' · Pedido #' + (p.num || '') + ' — ' + titulo + '<br><span style="font-size:12px;font-weight:600;">' + detalhes.map(escapeHtml).join(' · ') + '</span></button>';
+  }).join('');
+}
+function verPedidoProntoGarcom(key){
+  mostrarAbaGarcom('pedidos');
+  setTimeout(() => {
+    const el = document.querySelector('#garcomLista [data-key="' + key + '"]');
+    if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.style.boxShadow = '0 0 0 2px var(--ember)'; setTimeout(() => { el.style.boxShadow = ''; }, 2500); }
+  }, 150);
+}
 function renderAlertaContaGarcom(){
   const box = document.getElementById('alertaContaGarcom');
   if (!box) return;
@@ -3291,6 +3337,7 @@ function renderGarcom(){
   document.getElementById('garcomStatAbertos').textContent = deHoje.filter(p => p.status !== 'entregue').length;
   document.getElementById('garcomStatEntregues').textContent = deHoje.filter(p => p.status === 'entregue').length;
   renderAlertaContaGarcom();
+  renderAlertaProntoGarcom();
   atualizarHistoricoFab();
   if (abaGarcom === 'mesas') { renderMesasGarcom(lista, hoje); return; }
   if (!deHoje.length) { lista.innerHTML = '<div class="admin-empty">Nenhum pedido hoje ainda.<br>Quando chegar um pedido, ele aparece aqui.</div>'; return; }
@@ -3301,7 +3348,7 @@ function renderGarcom(){
     const entregue = p.status === 'entregue';
     const comigo = p.garcom && p.garcom === garcomLogado;
     const comOutro = p.garcom && p.garcom !== garcomLogado;
-    return '<div class="pedido-card ' + (p.status === 'novo' ? 'novo' : '') + '">' +
+    return '<div class="pedido-card ' + (p.status === 'novo' ? 'novo' : '') + '" data-key="' + p._key + '">' +
       '<div class="pedido-head"><div><div class="pedido-num">Pedido #' + (p.num || '') + ' · ' + tipoTxt + '</div>' +
       '<div class="pedido-hora">' + escapeHtml(p.nome || '') + ' · ' + (p.hora || '') + '</div></div>' +
       '<span class="status-badge status-' + p.status + '">' + statusLabel(p.status) + '</span></div>' +
@@ -3310,6 +3357,8 @@ function renderGarcom(){
       '<div class="pedido-total"><span>Total</span><span>' + formatMoney(p.total || 0) + '</span></div>' +
       (entregue && p.entreguePor ? '<div class="pedido-obs">✅ Entregue pelo garçom <b>' + escapeHtml(p.entreguePor) + '</b></div>' : '') +
       (!entregue && p.garcom ? '<div class="pedido-obs">🤝 Com o garçom <b>' + escapeHtml(p.garcom) + '</b></div>' : '') +
+      (!entregue && p.cozinhaPronto ? '<div class="pedido-obs">🍲 Marmita pronta' + (p.cozinhaPor ? ' — feita por <b>' + escapeHtml(p.cozinhaPor) + '</b>' : '') + '</div>' : '') +
+      (!entregue && p.churrasqueiroPronto ? '<div class="pedido-obs">🥩 Espetinhos prontos' + (p.churrasqueiroPor ? ' — feitos por <b>' + escapeHtml(p.churrasqueiroPor) + '</b>' : '') + '</div>' : '') +
       '<div class="pedido-acoes">' +
       (!entregue && !comOutro ? '<button class="btn-mini primary" onclick="aceitarPedidoGarcom(\'' + p._key + '\')">Deixa comigo</button>' : '') +
       (!entregue && (comigo || !p.garcom) ? '<button class="btn-mini green" onclick="entregarPedidoGarcom(\'' + p._key + '\')">Entreguei</button>' : '') +
