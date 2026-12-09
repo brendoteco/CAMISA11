@@ -286,6 +286,14 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
   display:flex;align-items:center;justify-content:center;padding:0 4px;
   box-shadow:0 2px 8px rgba(0,0,0,.3);
 }
+.alerta-conta{
+  display:block;width:100%;text-align:left;
+  background:linear-gradient(135deg,#e5484d,#b91c1c);color:#fff;
+  border:none;border-radius:12px;padding:14px 16px;
+  font-family:'Inter';font-weight:800;font-size:14px;cursor:pointer;
+  margin-bottom:10px;box-shadow:0 6px 18px rgba(229,72,77,.4);
+}
+.historico-fab{left:auto;right:16px;bottom:16px;}
 .whatsapp-float{
   position:fixed;right:16px;bottom:90px;z-index:45;
   width:52px;height:52px;border-radius:100px;
@@ -794,6 +802,7 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
     <button class="admin-btn" onclick="sairEquipe()"><i class="fa-solid fa-xmark"></i> Sair</button>
   </div>
   <div class="admin-body">
+    <div id="alertaContaGarcom"></div>
     <div class="admin-stats">
       <div class="stat-box"><b id="garcomStatAbertos">0</b><span id="garcomStatAbertosLabel">a entregar</span></div>
       <div class="stat-box"><b id="garcomStatEntregues">0</b><span id="garcomStatEntreguesLabel">entregues hoje</span></div>
@@ -807,6 +816,7 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
       <button class="btn-mini" onclick="encerrarSessaoEquipe()">Encerrar sessão neste celular</button>
     </div>
   </div>
+  <button class="mesa-fab historico-fab" id="historicoFab" onclick="abrirHistoricoGarcom()" aria-label="Histórico de contas encerradas">🧾<span class="mesa-fab-num" id="historicoFabNum"></span></button>
 </div>
 
 
@@ -863,6 +873,22 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
     <div class="sheet-footer" id="pedidoMesaFooter" style="display:none;">
       <button class="btn-primary btn-whats" id="pedidoMesaContaBtn" onclick="pedirContaDaMesa()"><i class="fa-solid fa-receipt"></i> Pedir a conta</button>
       <button class="btn-mini" onclick="atualizarPedidoMesa()" style="width:100%;margin-top:8px;">🔄 Atualizar</button>
+    </div>
+  </div>
+</div>
+
+<!-- HISTÓRICO DE CONTAS ENCERRADAS (garçom) -->
+<div class="overlay" id="historicoGarcomOverlay">
+  <div class="sheet">
+    <div class="sheet-header">
+      <h2>📜 Histórico — contas encerradas</h2>
+      <button onclick="fecharHistoricoGarcom()"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div class="sheet-body">
+      <div id="historicoGarcomConteudo"></div>
+    </div>
+    <div class="sheet-footer">
+      <button class="btn-mini" onclick="renderHistoricoGarcom()" style="width:100%;">🔄 Atualizar</button>
     </div>
   </div>
 </div>
@@ -1848,6 +1874,66 @@ async function verMinhaConta(){
 let abaGarcom = 'pedidos';
 let mesaAbertaGarcom = null;
 
+// ---------- CONTA PEDIDA: aviso fica até o garçom atender ----------
+function renderAlertaContaGarcom(){
+  const box = document.getElementById('alertaContaGarcom');
+  if (!box) return;
+  const hoje = hojeStr();
+  const pedindo = Object.keys(mesasState).filter(n => { const m = mesasState[n]; return m && m.data === hoje && !m.fechada && m.contaPedida && !m.contaIndoPor; }).sort((a,b) => Number(a) - Number(b));
+  if (!pedindo.length) { box.innerHTML = ''; return; }
+  box.innerHTML = pedindo.map(n => '<button class="alerta-conta pisca-vermelho" onclick="atenderContaMesa(\'' + n + '\')">🧾 Mesa ' + n + ' pediu a conta!<br><span style="font-size:12px;font-weight:600;">Toque para atender — vai aparecer “estou indo”</span></button>').join('');
+}
+
+async function atenderContaMesa(n){
+  if (!garcomLogado) return;
+  const ref = getMesasRef();
+  if (ref) { try { await ref.child(n).update({ contaIndoPor: garcomLogado, contaIndoEm: Date.now() }); } catch(e){} }
+  if (mesasState[n]) { mesasState[n].contaIndoPor = garcomLogado; mesasState[n].contaIndoEm = Date.now(); }
+  abaGarcom = 'mesas';
+  mesaAbertaGarcom = String(n);
+  document.querySelectorAll('[data-aba-garcom]').forEach(b => b.classList.toggle('active', b.dataset.abaGarcom === 'mesas'));
+  renderGarcom();
+  showToast('Você está indo para a Mesa ' + n + ' 👍');
+}
+
+// ---------- HISTÓRICO DE CONTAS ENCERRADAS (garçom) ----------
+function atualizarHistoricoFab(){
+  const fab = document.getElementById('historicoFab');
+  if (!fab) return;
+  const hoje = hojeStr();
+  const fechadas = Object.keys(mesasState).filter(n => { const m = mesasState[n]; return m && m.data === hoje && m.fechada; }).length;
+  const badge = document.getElementById('historicoFabNum');
+  if (badge) badge.textContent = fechadas;
+}
+
+function abrirHistoricoGarcom(){
+  document.getElementById('historicoGarcomOverlay').classList.add('show');
+  renderHistoricoGarcom();
+}
+function fecharHistoricoGarcom(){ document.getElementById('historicoGarcomOverlay').classList.remove('show'); }
+
+function renderHistoricoGarcom(){
+  const box = document.getElementById('historicoGarcomConteudo');
+  if (!box) return;
+  const hoje = hojeStr();
+  const fechadas = Object.keys(mesasState).filter(n => { const m = mesasState[n]; return m && m.data === hoje && m.fechada; }).sort((a,b) => Number(a) - Number(b));
+  if (!fechadas.length) { box.innerHTML = '<div class="admin-empty">Nenhuma conta encerrada hoje ainda.<br>Quando uma mesa fechar, ela aparece aqui.</div>'; return; }
+  box.innerHTML = fechadas.map(n => {
+    const pedidosMesa = pedidosAdmin.filter(p => p.data === hoje && p.tipo === 'mesa' && String(p.mesa) === String(n) && p.status !== 'cancelado');
+    const pessoas = {};
+    pedidosMesa.forEach(p => { const nome = ((p.nome || '').trim() || 'Sem nome'); if (!pessoas[nome]) pessoas[nome] = { total: 0 }; pessoas[nome].total += (p.total || 0); });
+    const totalMesa = Object.values(pessoas).reduce((s, x) => s + x.total, 0);
+    const m = mesasState[n] || {};
+    const hora = m.fechadaEm ? new Date(m.fechadaEm).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' }) : '';
+    let html = '<div class="pedido-card"><div class="pedido-head"><div><div class="pedido-num">🪑 Mesa ' + n + '</div>' +
+      '<div class="pedido-hora">Encerrada' + (hora ? ' às ' + hora : '') + ' · ' + Object.keys(pessoas).length + ' pessoa(s)</div></div>' +
+      '<span class="status-badge status-entregue">Fechada</span></div>';
+    Object.keys(pessoas).forEach(nome => { html += '<div style="font-size:13px;">👤 ' + escapeHtml(nome) + ' — ' + formatMoney(pessoas[nome].total) + '</div>'; });
+    html += '<div class="pedido-total"><span>Total da mesa</span><span>' + formatMoney(totalMesa) + '</span></div></div>';
+    return html;
+  }).join('');
+}
+
 function mostrarAbaGarcom(aba){
   abaGarcom = aba;
   mesaAbertaGarcom = null;
@@ -1864,6 +1950,7 @@ function renderMesasGarcom(lista, hoje){
   const numeros = {};
   Object.keys(mesasState).forEach(n => { const m = mesasState[n]; if (m && m.data === hoje && !m.fechada) numeros[n] = true; });
   pedidosAdmin.forEach(p => { if (p.data === hoje && p.tipo === 'mesa' && p.mesa) numeros[String(p.mesa)] = true; });
+  Object.keys(numeros).forEach(n => { const m = mesasState[n]; if (m && m.data === hoje && m.fechada) delete numeros[n]; });
   const mesas = Object.keys(numeros).sort((a,b) => Number(a) - Number(b));
   if (!mesas.length) { lista.innerHTML = '<div class="admin-empty">Nenhuma mesa aberta hoje.</div>'; return; }
   lista.innerHTML = mesas.map(n => {
@@ -1881,7 +1968,8 @@ function renderMesasGarcom(lista, hoje){
     let html = '<div class="pedido-card' + (mesa.contaPedida ? ' novo' : '') + '" onclick="alternarMesaGarcom(\'' + n + '\')" style="cursor:pointer;">' +
       '<div class="pedido-head"><div><div class="pedido-num">🪑 Mesa ' + n + '</div>' +
       '<div class="pedido-hora">' + Object.keys(pessoas).length + ' pessoa(s) · ' + pedidosMesa.length + ' pedido(s) — toque para ver tudo</div></div>' +
-      '<span class="status-badge ' + (mesa.contaPedida ? 'status-novo' : 'status-pronto') + '">' + (mesa.contaPedida ? '🔴 Conta pedida!' : formatMoney(totalMesa)) + '</span></div>';
+      '<span class="status-badge ' + (mesa.contaPedida ? 'status-novo' : 'status-pronto') + '">' + (mesa.contaPedida ? '🔴 Conta pedida!' : formatMoney(totalMesa)) + '</span></div>' +
+      (mesa.contaPedida && mesa.contaIndoPor ? '<div style="font-size:12.5px;color:#7ee2a8;margin-top:6px;">🟢 Garçom ' + escapeHtml(mesa.contaIndoPor) + ' está indo</div>' : '');
     if (aberta) {
       html += '<div style="margin-top:10px;" onclick="event.stopPropagation()">';
       Object.keys(pessoas).forEach(nome => {
@@ -1973,10 +2061,10 @@ async function atualizarPedidoMesa(){
     const pedidosMesa = [];
     snap.forEach(ch => { const p = ch.val(); if (p && p.data === hoje && p.tipo === 'mesa' && String(p.mesa) === String(atual.mesa) && p.status !== 'cancelado') pedidosMesa.push(p); });
     pedidosMesa.sort((a,b) => (a.ts || 0) - (b.ts || 0));
-    let contaPedida = false;
+    let contaPedida = false, contaIndoPor = '';
     try {
       const refMesas = getMesasRef();
-      if (refMesas) { const sm = await refMesas.child(atual.mesa).once('value'); const mv = sm.val(); contaPedida = !!(mv && mv.data === hoje && mv.contaPedida && !mv.fechada); }
+      if (refMesas) { const sm = await refMesas.child(atual.mesa).once('value'); const mv = sm.val(); contaPedida = !!(mv && mv.data === hoje && mv.contaPedida && !mv.fechada); contaIndoPor = (mv && mv.contaIndoPor) || ''; }
     } catch(e){}
     const btnConta = document.getElementById('pedidoMesaContaBtn');
     if (!pedidosMesa.length) {
@@ -2008,7 +2096,7 @@ async function atualizarPedidoMesa(){
       html += '</div>';
     });
     html += '<div class="pedido-total"><span>Total da mesa</span><span>' + formatMoney(totalMesa) + '</span></div>';
-    if (contaPedida) html += '<div style="margin-top:10px;font-size:13px;color:#ffb020;">🧾 Conta já pedida — o garçom está a caminho!</div>';
+    if (contaPedida) html += '<div style="margin-top:10px;font-size:13px;color:#ffb020;">🧾 Conta já pedida — ' + (contaIndoPor ? 'o garçom ' + escapeHtml(contaIndoPor) + ' está a caminho!' : 'o garçom está a caminho!') + '</div>';
     box.innerHTML = html;
     footer.style.display = 'block';
     if (btnConta) btnConta.style.display = contaPedida ? 'none' : 'block';
@@ -2082,6 +2170,7 @@ function renderMesasAdmin(){
     if (m && m.data === hoje && !m.fechada) numeros[n] = true;
   });
   pedidosAdmin.forEach(p => { if (p.data === hoje && p.tipo === 'mesa' && p.mesa) numeros[String(p.mesa)] = true; });
+  Object.keys(numeros).forEach(n => { const m = mesasState[n]; if (m && m.data === hoje && m.fechada) delete numeros[n]; });
   const lista = Object.keys(numeros).sort((a,b) => Number(a) - Number(b));
   const contasPendentes = lista.filter(n => mesasState[n] && mesasState[n].contaPedida).length;
   const tabMesas = document.querySelector('[data-aba="mesas"]');
@@ -2107,7 +2196,7 @@ function renderMesasAdmin(){
       : '<div class="mesa-pessoa"><span>Sem pedidos ainda</span><b>—</b></div>';
     return '<div class="mesa-card' + (contaPedida ? ' conta-pedida' : '') + '">' +
       '<div class="pedido-head"><div><div class="pedido-num">🪑 Mesa ' + n + '</div>' +
-      '<div class="pedido-hora">' + (contaPedida ? 'Conta pedida por ' + escapeHtml(mesa.contaPedidaPor || '') : 'Mesa aberta') + '</div></div>' +
+      '<div class="pedido-hora">' + (contaPedida ? 'Conta pedida por ' + escapeHtml(mesa.contaPedidaPor || '') + (mesa.contaIndoPor ? ' · 🟢 Garçom ' + escapeHtml(mesa.contaIndoPor) + ' está indo' : '') : 'Mesa aberta') + '</div></div>' +
       '<span class="status-badge ' + (contaPedida ? 'status-pronto' : 'status-novo') + '">' + (contaPedida ? 'Conta pedida' : 'Aberta') + '</span></div>' +
       '<div style="margin-top:10px;">' + pessoasHtml + '</div>' +
       '<div class="pedido-total"><span>Total da mesa</span><span>' + formatMoney(totalMesa) + '</span></div>' +
@@ -2144,6 +2233,7 @@ async function fecharMesa(n){
 document.getElementById('numeroMesa').addEventListener('change', atualizarDicaSenhaMesa);
 document.getElementById('minhaContaOverlay').addEventListener('click', e => { if (e.target.id === 'minhaContaOverlay') fecharMinhaConta(); });
 document.getElementById('pedidoMesaOverlay').addEventListener('click', e => { if (e.target.id === 'pedidoMesaOverlay') fecharPedidoMesa(); });
+document.getElementById('historicoGarcomOverlay').addEventListener('click', e => { if (e.target.id === 'historicoGarcomOverlay') fecharHistoricoGarcom(); });
 
 
 // ==========================================
@@ -2659,7 +2749,7 @@ function verNovoPedido(){
 async function marcarContaAtendida(n){
   const ref = getMesasRef();
   if (!ref) return;
-  try { await ref.child(n).update({ contaPedida: false, contaPedidaPor: null, contaPedidaEm: null }); showToast('Conta da Mesa ' + n + ' atendida 👍'); } catch(e){ showToast('Não consegui marcar. Tenta de novo.'); }
+  try { await ref.child(n).update({ contaPedida: false, contaPedidaPor: null, contaPedidaEm: null, contaIndoPor: null, contaIndoEm: null }); showToast('Conta da Mesa ' + n + ' atendida 👍'); } catch(e){ showToast('Não consegui marcar. Tenta de novo.'); }
 }
 
 atualizarPixCheckout();
@@ -2862,6 +2952,7 @@ function entrarEquipe(papel, nome){
   abaGarcom = 'pedidos';
   mesaAbertaGarcom = null;
   document.getElementById('garcomTabs').style.display = papel === 'garcom' ? 'flex' : 'none';
+  document.getElementById('historicoFab').classList.toggle('show', papel === 'garcom');
   renderEquipe();
 }
 function sairEquipe(){
@@ -2899,11 +2990,14 @@ function renderGarcom(){
   deHoje.sort((a,b) => (b.ts || 0) - (a.ts || 0));
   document.getElementById('garcomStatAbertos').textContent = deHoje.filter(p => p.status !== 'entregue').length;
   document.getElementById('garcomStatEntregues').textContent = deHoje.filter(p => p.status === 'entregue').length;
+  renderAlertaContaGarcom();
+  atualizarHistoricoFab();
   if (abaGarcom === 'mesas') { renderMesasGarcom(lista, hoje); return; }
   if (!deHoje.length) { lista.innerHTML = '<div class="admin-empty">Nenhum pedido hoje ainda.<br>Quando chegar um pedido, ele aparece aqui.</div>'; return; }
   lista.innerHTML = deHoje.map(p => {
     const itensHtml = (p.itens || []).map(i => '<div>' + i.qtd + 'x ' + escapeHtml(i.nome) + '</div>').join('');
-    const tipoTxt = p.tipo === 'mesa' ? '🪑 Mesa ' + (p.mesa || '') : p.tipo === 'entrega' ? '🛵 Entrega' : '📦 Retirada';
+    const mesaAberta = p.tipo === 'mesa' && !(mesasState[String(p.mesa)] && mesasState[String(p.mesa)].data === hoje && mesasState[String(p.mesa)].fechada);
+    const tipoTxt = p.tipo === 'mesa' ? '🪑 Mesa ' + (p.mesa || '') + (mesaAberta ? ' 🟢' : '') : p.tipo === 'entrega' ? '🛵 Entrega' : '📦 Retirada';
     const entregue = p.status === 'entregue';
     const comigo = p.garcom && p.garcom === garcomLogado;
     const comOutro = p.garcom && p.garcom !== garcomLogado;
