@@ -456,6 +456,11 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
 .mesa-pessoa small{color:var(--ash);}
 .mesa-pessoa b{color:var(--gold);font-family:'Oswald';font-weight:600;white-space:nowrap;}
 
+
+/* ---------- SESSÃO DO CLIENTE ---------- */
+.chip-trocar{background:var(--surface-2);border:1px solid var(--line);color:var(--gold);border-radius:100px;padding:4px 12px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:'Inter';flex-shrink:0;}
+.chip-trocar:active{transform:scale(.94);}
+
 </style>
 </head>
 <body>
@@ -466,7 +471,7 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
   <button class="admin-btn" id="adminBtn" style="margin-left:0;" onclick="abrirSenhaAdmin()"><i class="fa-solid fa-lock"></i> Admin</button>
 </header>
 
-<div class="mesa-chip" id="mesaChip"><i class="fa-solid fa-chair"></i> Você está na <b id="mesaChipNum"></b> — o pedido vai direto para a cozinha</div>
+<div class="mesa-chip" id="mesaChip"><i class="fa-solid fa-chair"></i> Você está na <b id="mesaChipNum"></b> — o pedido vai direto para a cozinha <button class="chip-trocar" onclick="trocarIdentidade()">Trocar</button></div>
 <div class="admin-banner" id="adminBanner"><i class="fa-solid fa-user-gear"></i> Modo admin — monte o pedido e salve. <button onclick="cancelarPedidoAdmin()">Cancelar</button></div>
 
 <section class="hero">
@@ -666,6 +671,24 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
     </div>
     <div class="sheet-footer" id="minhaContaFooter" style="display:none;">
       <button class="btn-primary btn-whats" onclick="pedirConta()"><i class="fa-solid fa-receipt"></i> Pedir a conta</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- NOME DUPLICADO NA MESA -->
+<div class="overlay" id="nomeDuplicadoOverlay">
+  <div class="sheet">
+    <div class="sheet-header">
+      <h2>Nome já usado nesta mesa</h2>
+      <button onclick="resolverNomeDuplicado(false)"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div class="sheet-body">
+      <p id="nomeDuplicadoTexto" style="font-size:14px;line-height:1.6;color:var(--cream);"></p>
+    </div>
+    <div class="sheet-footer" style="display:flex;flex-direction:column;gap:8px;">
+      <button class="btn-primary" onclick="resolverNomeDuplicado(true)">É você mesmo — continuar</button>
+      <button class="btn-mini" onclick="resolverNomeDuplicado(false)" style="width:100%;">Trocar o nome</button>
     </div>
   </div>
 </div>
@@ -1040,6 +1063,17 @@ async function enviarPedido(){
     const okSenha = await verificarSenhaMesa();
     if (!okSenha) return;
   }
+  if (tipoPedido === 'mesa' && !modoAdmin) {
+    const sess = sessaoMesaLocal();
+    if ((sess.nome || '').toLowerCase() !== nome.toLowerCase()) {
+      const existe = await nomeJaExisteNaMesa(document.getElementById('numeroMesa').value, nome);
+      if (existe) {
+        const continuar = await perguntarNomeDuplicado(nome, document.getElementById('numeroMesa').value);
+        if (!continuar) { document.getElementById('nomeCliente').focus(); return; }
+        salvarSessaoMesaLocal(document.getElementById('numeroMesa').value, (document.getElementById('senhaMesaInput').value || '').trim());
+      }
+    }
+  }
   if (tipoPedido === 'entrega' && !document.getElementById('enderecoEntrega').value.trim()) {
     showToast('Precisa do endereço de entrega'); return;
   }
@@ -1098,6 +1132,7 @@ async function enviarPedido(){
     status: 'novo', origem: modoAdmin ? 'admin' : 'cliente'
   };
   salvarPedidoFirebase(pedido);
+  if (tipoPedido === 'mesa' && !modoAdmin) salvarSessaoMesaLocal(document.getElementById('numeroMesa').value, (document.getElementById('senhaMesaInput').value || '').trim());
   if (!modoAdmin) {
     const numeroLimpo = CONFIG.whatsappNumero.replace(/[^0-9]/g, '');
     window.open(`https://wa.me/${numeroLimpo}?text=${encodeURIComponent(msg)}`, '_blank');
@@ -1304,11 +1339,13 @@ function lerParametrosUrl(){
   try {
     const params = new URLSearchParams(location.search);
     const mesaParam = params.get('mesa');
-    if (mesaParam && Number(mesaParam) >= 1 && Number(mesaParam) <= CONFIG.totalMesas) {
+    const sess = sessaoMesaLocal();
+    if (sess.nome) document.getElementById('nomeCliente').value = sess.nome;
+    const mesa = mesaParam || sess.mesa;
+    if (mesa && Number(mesa) >= 1 && Number(mesa) <= CONFIG.totalMesas) {
       selecionarTipo('mesa');
-      document.getElementById('numeroMesa').value = mesaParam;
-      document.getElementById('mesaChipNum').textContent = 'Mesa ' + mesaParam;
-      document.getElementById('mesaChip').classList.add('show');
+      document.getElementById('numeroMesa').value = mesa;
+      atualizarChipMesa();
       atualizarDicaSenhaMesa();
     }
     if (params.get('admin') === '1') abrirSenhaAdmin();
@@ -1686,6 +1723,57 @@ async function fecharMesa(n){
 
 document.getElementById('numeroMesa').addEventListener('change', atualizarDicaSenhaMesa);
 document.getElementById('minhaContaOverlay').addEventListener('click', e => { if (e.target.id === 'minhaContaOverlay') fecharMinhaConta(); });
+
+
+// ==========================================
+// SESSÃO DO CLIENTE + NOME DUPLICADO NA MESA
+// Depois do primeiro pedido o nome, a mesa e a senha
+// ficam salvos no celular — é só pedir de novo.
+// ==========================================
+function atualizarChipMesa(){
+  const chip = document.getElementById('mesaChip');
+  const sess = sessaoMesaLocal();
+  let mesa = null;
+  try { mesa = new URLSearchParams(location.search).get('mesa') || sess.mesa; } catch(e){}
+  if (!mesa) { chip.classList.remove('show'); return; }
+  document.getElementById('mesaChipNum').textContent = 'Mesa ' + mesa + (sess.nome ? ' · ' + sess.nome : '');
+  chip.classList.add('show');
+}
+function trocarIdentidade(){
+  try { localStorage.removeItem('camisa11_mesa'); } catch(e){}
+  document.getElementById('nomeCliente').value = '';
+  document.getElementById('senhaMesaInput').value = '';
+  tipoPedido = null;
+  document.querySelectorAll('.tipo-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('campoMesa').classList.add('hidden');
+  lerParametrosUrl();
+  showToast('Pronto — digite seu nome e a mesa de novo');
+}
+
+async function nomeJaExisteNaMesa(mesa, nome){
+  if (!initFirebase()) return false;
+  try {
+    const snap = await fbRef.orderByChild('ts').limitToLast(300).once('value');
+    let existe = false;
+    snap.forEach(ch => {
+      const p = ch.val();
+      if (p && p.data === hojeStr() && String(p.mesa) === String(mesa) && (p.nome || '').trim().toLowerCase() === nome.toLowerCase() && p.status !== 'cancelado') existe = true;
+    });
+    return existe;
+  } catch(e){ return false; }
+}
+let _resolverNomeDuplicado = null;
+function perguntarNomeDuplicado(nome, mesa){
+  document.getElementById('nomeDuplicadoTexto').innerHTML = 'Já tem pedidos com o nome <b>' + escapeHtml(nome) + '</b> na Mesa ' + mesa + ' hoje. Se for você mesmo, o pedido soma na sua conta. Se for outra pessoa, troque o nome para não misturar as contas.';
+  document.getElementById('nomeDuplicadoOverlay').classList.add('show');
+  return new Promise(res => { _resolverNomeDuplicado = res; });
+}
+function resolverNomeDuplicado(continuar){
+  document.getElementById('nomeDuplicadoOverlay').classList.remove('show');
+  if (_resolverNomeDuplicado) { _resolverNomeDuplicado(continuar); _resolverNomeDuplicado = null; }
+}
+
+document.getElementById('nomeDuplicadoOverlay').addEventListener('click', e => { if (e.target.id === 'nomeDuplicadoOverlay') resolverNomeDuplicado(false); });
 
 
 // ==========================================
