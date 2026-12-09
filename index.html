@@ -28,7 +28,7 @@
   --radius:14px;
 }
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
-html{scroll-behavior:smooth;-webkit-text-size-adjust:100%;}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%;overflow-x:hidden;}
 body{
   background:var(--bg);
   color:var(--cream);
@@ -37,6 +37,11 @@ body{
   overflow-x:hidden;
 }
 @media (prefers-reduced-motion:reduce){*{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important;}}
+@media (max-width:520px){
+  .topbar{padding:10px 12px;gap:6px;}
+  .topbar .brand-mark{display:none;}
+  .admin-btn{padding:8px 10px;font-size:11px;gap:5px;}
+}
 
 /* ---------- TOPBAR ---------- */
 .topbar{
@@ -46,7 +51,9 @@ body{
   border-bottom:1px solid var(--line);
   display:flex;align-items:center;gap:10px;
   padding:12px 16px;
+  overflow-x:auto;scrollbar-width:none;
 }
+.topbar::-webkit-scrollbar{display:none;}
 .topbar .brand-mark{height:36px;width:auto;flex-shrink:0;display:block;object-fit:contain;
   filter:drop-shadow(0 0 6px rgba(255,90,31,.45));
 }
@@ -244,7 +251,8 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
 
 /* ---------- FLOATING BUTTONS ---------- */
 .cart-fab{
-  position:fixed;left:16px;right:16px;bottom:16px;z-index:50;
+  position:fixed;left:50%;right:auto;bottom:12px;z-index:50;transform:translateX(-50%);
+  width:calc(100% - 32px);max-width:576px;
   background:linear-gradient(135deg,var(--ember),var(--ember-dark));
   color:#fff;border:none;border-radius:100px;
   padding:11px 18px;display:none;align-items:center;justify-content:space-between;
@@ -253,7 +261,7 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
   max-width:608px;margin:0 auto;
   transition:transform .15s, box-shadow .2s;
 }
-.cart-fab:active{transform:scale(.97);box-shadow:0 6px 20px rgba(255,90,31,.4);}
+.cart-fab:active{transform:translateX(-50%) scale(.97);box-shadow:0 6px 20px rgba(255,90,31,.4);}
 .cart-fab.show{display:flex;}
 .cart-fab{position:fixed;overflow:hidden;}
 .cart-fab::before{
