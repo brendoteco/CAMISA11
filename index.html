@@ -1307,11 +1307,30 @@ function selecionarTipo(tipo){
   if (tipo === 'mesa') { atualizarDicaSenhaMesa(); atualizarOcupacaoMesas(); }
 }
 
-function showToast(msg){
+let toastAcao = null;
+let toastTimer = null;
+function showToast(msg, acao){
   const toast = document.getElementById('toast');
-  document.getElementById('toastMsg').textContent = msg;
+  document.getElementById('toastMsg').textContent = msg + (typeof acao === 'function' ? ' 👉 toque para ver' : '');
+  toastAcao = typeof acao === 'function' ? acao : null;
+  toast.style.cursor = toastAcao ? 'pointer' : '';
+  toast.onclick = toastAcao ? () => { const a = toastAcao; toastAcao = null; toast.onclick = null; if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; } toast.classList.remove('show'); a(); } : null;
   toast.classList.add('show');
-  setTimeout(() => toast.classList.remove('show'), 2200);
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.classList.remove('show'); toastAcao = null; toast.onclick = null; toastTimer = null; }, toastAcao ? 6000 : 2200);
+}
+function irParaPedidoAdmin(key){
+  const b = document.getElementById('alertaNovoPedido');
+  if (b) { b.style.display = 'none'; b.classList.remove('pisca-verde'); }
+  mostrarAbaAdmin('pedidos');
+  setTimeout(() => {
+    const el = document.querySelector('#adminLista [data-key="' + key + '"]');
+    if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.style.boxShadow = '0 0 0 2px var(--ember)'; setTimeout(() => { el.style.boxShadow = ''; }, 2500); }
+  }, 150);
+}
+function verMesaConta(n){
+  abrirEquipe();
+  setTimeout(() => { mostrarAbaGarcom('mesas'); mesaAbertaGarcom = String(n); renderGarcom(); }, 250);
 }
 
 // ==========================================
@@ -1508,6 +1527,14 @@ function iniciarEscutaAdmin(){
         const relevanteEquipe = papelAtivo === 'garcom' || (papelAtivo === 'cozinha' && partesNovo.marmitas.length) || (papelAtivo === 'churrasqueiro' && partesNovo.espetos.length);
         if (relevanteEquipe) mostrarAlertaNovoPedidoEquipe(p._key);
       }
+      const ondeNovo = p.tipo === 'mesa' ? 'Mesa ' + (p.mesa || '') : p.tipo === 'entrega' ? 'Entrega' : 'Retirada';
+      const keyNovo = p._key;
+      if (adminLogado) showToast('🔔 Novo pedido #' + (p.num || '') + ' · ' + ondeNovo, () => irParaPedidoAdmin(keyNovo));
+      else if (papelAtivo) {
+        const partesNovo2 = dividirPedido(p);
+        const relevante2 = papelAtivo === 'garcom' || (papelAtivo === 'cozinha' && partesNovo2.marmitas.length) || (papelAtivo === 'churrasqueiro' && partesNovo2.espetos.length);
+        if (relevante2) showToast('🔔 Novo pedido #' + (p.num || '') + ' · ' + ondeNovo, () => { abrirEquipe(); setTimeout(() => verNovoPedidoEquipe(), 250); });
+      }
       if (autoImprimir && adminLogado) imprimirTodasRotas(p);
     }
     renderAdmin();
@@ -1526,7 +1553,7 @@ function iniciarEscutaAdmin(){
         const onde = p.tipo === 'mesa' ? 'Mesa ' + (p.mesa || '') : p.tipo === 'entrega' ? 'Entrega' : 'Retirada';
         const oque = (cozinhaFicouPronta && espetoFicouPronto) ? 'a marmita e o churrasco' : cozinhaFicouPronta ? 'a marmita' : 'o churrasco';
         beepNovoPedido();
-        showToast('🍖 ' + onde + ' · Pedido #' + (p.num || '') + ' — ' + oque + ' pronto! Venha buscar');
+        showToast('🍖 ' + onde + ' · Pedido #' + (p.num || '') + ' — ' + oque + ' pronto! Venha buscar', () => { const k = p._key; abrirEquipe(); setTimeout(() => verPedidoProntoGarcom(k), 250); });
       }
     }
   });
@@ -2461,7 +2488,10 @@ function iniciarEscutaMesas(){
     mesaFechadaLimpaSessao(snap.key);
     if (mesasState[snap.key].contaPedida && !antes.contaPedida && (adminLogado || papelAtivo)) {
       beepNovoPedido();
-      showToast('🪑 Mesa ' + snap.key + ' pediu a conta!');
+      const nMesa = snap.key;
+      if (adminLogado) showToast('🪑 Mesa ' + nMesa + ' pediu a conta!', () => { mostrarAbaAdmin('mesas'); });
+      else if (papelAtivo === 'garcom') showToast('🪑 Mesa ' + nMesa + ' pediu a conta!', () => verMesaConta(nMesa));
+      else showToast('🪑 Mesa ' + nMesa + ' pediu a conta!');
     }
     renderMesasAdmin();
     if (papelAtivo) renderEquipe();
