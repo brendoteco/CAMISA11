@@ -1707,6 +1707,10 @@ function assinaturaStatus(){
 }
 function verificarAssinatura(){
   if (!ASSINATURA_ATIVA) return;
+  const ov = document.getElementById('assinaturaOverlay');
+  // A cobrança só vai para quem está com o admin aberto. Cliente e equipe
+  // nunca veem o aviso e nunca são bloqueados.
+  if (!adminLogado) { if (ov) ov.classList.remove('show'); return; }
   if (!licenca.inicio) {
     try {
       const salvo = JSON.parse(localStorage.getItem('camisa11_licenca') || 'null');
@@ -1715,7 +1719,6 @@ function verificarAssinatura(){
     if (!licenca.inicio) { licenca.inicio = Date.now(); salvarLicenca(); }
   }
   const st = assinaturaStatus();
-  const ov = document.getElementById('assinaturaOverlay');
   if (!ov) return;
   const fecharBtn = document.getElementById('assinaturaFecharBtn');
   const titulo = document.getElementById('assinaturaTitulo');
@@ -2141,6 +2144,7 @@ function confirmarSenhaAdmin(){
 function entrarAdmin(){
   adminLogado = true;
   document.getElementById('adminView').classList.add('show');
+  verificarAssinatura();
   document.body.style.overflow = 'hidden';
   iniciarEscutaAdmin();
   iniciarEscutaMesas();
@@ -2152,6 +2156,7 @@ function entrarAdmin(){
 function sairAdmin(){
   adminLogado = false;
   document.getElementById('adminView').classList.remove('show');
+  verificarAssinatura();
   document.body.style.overflow = '';
 }
 function trocarSenhaAdmin(){
