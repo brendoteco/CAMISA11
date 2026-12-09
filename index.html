@@ -293,6 +293,7 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
   font-family:'Inter';font-weight:800;font-size:14px;cursor:pointer;
   margin-bottom:10px;box-shadow:0 6px 18px rgba(229,72,77,.4);
 }
+#alertaNovoPedidoEquipe{position:sticky;top:0;z-index:5;}
 .historico-fab{left:auto;right:16px;bottom:16px;}
 .pag-pessoa{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;cursor:pointer;background:var(--surface);}
 .pag-pessoa.sel{border-color:var(--ember);background:rgba(255,90,31,.08);}
@@ -806,6 +807,7 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
   </div>
   <div class="admin-body">
     <div id="alertaContaGarcom"></div>
+    <button id="alertaNovoPedidoEquipe" class="alerta-novo-pedido pisca-verde" style="display:none;" onclick="verNovoPedidoEquipe()">🔔 Novo pedido! Toque para ver</button>
     <div class="admin-stats">
       <div class="stat-box"><b id="garcomStatAbertos">0</b><span id="garcomStatAbertosLabel">a entregar</span></div>
       <div class="stat-box"><b id="garcomStatEntregues">0</b><span id="garcomStatEntreguesLabel">entregues hoje</span></div>
@@ -1477,6 +1479,11 @@ function iniciarEscutaAdmin(){
     if (fbCargaInicial && p.status === 'novo' && p.origem === 'cliente') {
       beepNovoPedido();
       if (adminLogado) mostrarAlertaNovoPedido(p._key);
+      if (papelAtivo) {
+        const partesNovo = dividirPedido(p);
+        const relevanteEquipe = papelAtivo === 'garcom' || (papelAtivo === 'cozinha' && partesNovo.marmitas.length) || (papelAtivo === 'churrasqueiro' && partesNovo.espetos.length);
+        if (relevanteEquipe) mostrarAlertaNovoPedidoEquipe(p._key);
+      }
       if (autoImprimir && adminLogado) imprimirTodasRotas(p);
     }
     renderAdmin();
@@ -2997,6 +3004,20 @@ function verNovoPedido(){
     }, 150);
   }
 }
+let ultimoPedidoAlertaEquipeKey = null;
+function mostrarAlertaNovoPedidoEquipe(key){
+  ultimoPedidoAlertaEquipeKey = key;
+  const b = document.getElementById('alertaNovoPedidoEquipe');
+  if (!b) return;
+  b.style.display = '';
+  b.classList.add('pisca-verde');
+}
+function verNovoPedidoEquipe(){
+  const b = document.getElementById('alertaNovoPedidoEquipe');
+  if (b) { b.style.display = 'none'; b.classList.remove('pisca-verde'); }
+  const lista = document.getElementById('garcomLista');
+  if (lista) lista.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 async function marcarContaAtendida(n){
   const ref = getMesasRef();
   if (!ref) return;
@@ -3309,7 +3330,8 @@ function renderParteView(papel){
   document.getElementById('garcomStatAbertos').textContent = deHoje.filter(p => !p[prontoCampo]).length;
   document.getElementById('garcomStatEntregues').textContent = deHoje.filter(p => p[prontoCampo]).length;
   if (!deHoje.length) { lista.innerHTML = '<div class="admin-empty">Nenhum pedido com ' + (papel === 'cozinha' ? 'marmita' : 'espetinho') + ' hoje ainda.<br>Quando chegar um, ele aparece aqui.</div>'; return; }
-  lista.innerHTML = deHoje.map(p => {
+  const dicaFiltroParte = papel === 'cozinha' ? 'Mostrando só as marmitas (jantinhas) — os espetinhos avulsos são feitos pelo churrasqueiro.' : 'Mostrando só os espetinhos — as jantinhas (marmitas) são feitas pela cozinha.';
+  lista.innerHTML = '<div class="admin-empty" style="margin-bottom:10px;">' + dicaFiltroParte + '</div>' + deHoje.map(p => {
     const itens = dividirPedido(p)[campoItens];
     const itensHtml = itens.map(i => '<div>' + i.qtd + 'x ' + escapeHtml(i.nome) + '</div>').join('');
     const tipoTxt = p.tipo === 'mesa' ? '🪑 Mesa ' + (p.mesa || '') : p.tipo === 'entrega' ? '🛵 Entrega' : '📦 Retirada';
@@ -3354,8 +3376,12 @@ async function marcarPartePronta(papel, key){
   if (p[prontoCampo]) return;
   if (p[porCampo] && p[porCampo] !== nomeAtivo) { showToast('Está com ' + p[porCampo]); return; }
   p[prontoCampo] = true; p[porCampo] = nomeAtivo; p[prontoEmCampo] = Date.now();
+  const partesPronto = dividirPedido(p);
+  const tudoPronto = (!partesPronto.marmitas.length || p.cozinhaPronto) && (!partesPronto.espetos.length || p.churrasqueiroPronto);
+  let virouPronto = false;
+  if (tudoPronto && (p.status === 'novo' || p.status === 'preparo')) { p.status = 'pronto'; virouPronto = true; }
   renderEquipe(); renderAdmin();
-  try { const u = {}; u[prontoCampo] = true; u[porCampo] = nomeAtivo; u[prontoEmCampo] = Date.now(); await fbRef.child(key).update(u); } catch(e){}
+  try { const u = {}; u[prontoCampo] = true; u[porCampo] = nomeAtivo; u[prontoEmCampo] = Date.now(); if (virouPronto) u.status = 'pronto'; await fbRef.child(key).update(u); } catch(e){}
   showToast('Pronto! O admin já foi avisado ✅');
 }
 
