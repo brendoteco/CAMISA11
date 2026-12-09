@@ -294,6 +294,9 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
   margin-bottom:10px;box-shadow:0 6px 18px rgba(229,72,77,.4);
 }
 .historico-fab{left:auto;right:16px;bottom:16px;}
+.pag-pessoa{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;cursor:pointer;background:var(--surface);}
+.pag-pessoa.sel{border-color:var(--ember);background:rgba(255,90,31,.08);}
+.pag-pessoa.pago{opacity:.65;cursor:default;}
 .whatsapp-float{
   position:fixed;right:16px;bottom:90px;z-index:45;
   width:52px;height:52px;border-radius:100px;
@@ -889,6 +892,22 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
     </div>
     <div class="sheet-footer">
       <button class="btn-mini" onclick="renderHistoricoGarcom()" style="width:100%;">🔄 Atualizar</button>
+    </div>
+  </div>
+</div>
+
+<!-- PAGAMENTO DA MESA (garçom/admin) -->
+<div class="overlay" id="pagamentoMesaOverlay">
+  <div class="sheet">
+    <div class="sheet-header">
+      <h2 id="pagamentoMesaTitulo">💳 Pagamento</h2>
+      <button onclick="fecharPagamentoMesa()"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div class="sheet-body">
+      <div id="pagamentoMesaConteudo"></div>
+    </div>
+    <div class="sheet-footer">
+      <button class="btn-mini" onclick="fecharPagamentoMesa()" style="width:100%;">Fechar</button>
     </div>
   </div>
 </div>
@@ -1906,6 +1925,201 @@ function atualizarHistoricoFab(){
   if (badge) badge.textContent = fechadas;
 }
 
+// ---------- PAGAMENTO DA MESA (garçom/admin) ----------
+// O cliente quer pagar: Pix, cartão ou dinheiro (com troco
+// em tempo real). Dá para pagar a conta toda ou por pessoa,
+// e dividir igualmente quando tem muita gente na mesa.
+// Quando tudo está pago, a mesa encerra e vai para o histórico.
+let pagamentoMesa = null;
+
+function metodoLabel(m){ return { pix: 'Pix', cartao: 'Cartão', dinheiro: 'Dinheiro' }[m] || m; }
+function safeKeyPagamento(nome){ return String(nome).replace(/[.#$\[\]\/]/g, '_'); }
+function metodosPagos(m){
+  const pg = (m && m.pagamentos) || {};
+  const unicos = [];
+  Object.values(pg).forEach(p => { const l = metodoLabel(p.metodo); if (l && unicos.indexOf(l) < 0) unicos.push(l); });
+  return unicos.join(' + ');
+}
+
+function abrirPagamentoMesa(n){
+  pagamentoMesa = { n: String(n), modo: 'consumo', metodo: 'pix', pessoaSel: null, valorRecebido: '' };
+  document.getElementById('pagamentoMesaOverlay').classList.add('show');
+  renderPagamentoMesa();
+}
+function fecharPagamentoMesa(){
+  document.getElementById('pagamentoMesaOverlay').classList.remove('show');
+  pagamentoMesa = null;
+}
+
+function pagamentoDados(){
+  const st = pagamentoMesa;
+  if (!st) return null;
+  const hoje = hojeStr();
+  const pedidosMesa = pedidosAdmin.filter(p => p.data === hoje && p.tipo === 'mesa' && String(p.mesa) === String(st.n) && p.status !== 'cancelado');
+  const pessoasMap = {};
+  pedidosMesa.forEach(p => { const nome = ((p.nome || '').trim() || 'Sem nome'); if (!pessoasMap[nome]) pessoasMap[nome] = { total: 0 }; pessoasMap[nome].total += (p.total || 0); });
+  const nomes = Object.keys(pessoasMap);
+  const totalMesa = nomes.reduce((s, x) => s + pessoasMap[x].total, 0);
+  const mesa = mesasState[st.n] || {};
+  const pg = mesa.pagamentos || {};
+  const totalPago = Object.values(pg).reduce((s, x) => s + (Number(x.valor) || 0), 0);
+  const falta = Math.max(0, totalMesa - totalPago);
+  let valores = {};
+  if (st.modo === 'igual' && nomes.length) {
+    const share = Math.floor((totalMesa / nomes.length) * 100) / 100;
+    nomes.forEach((nm, i) => { valores[nm] = (i === nomes.length - 1) ? +(totalMesa - share * (nomes.length - 1)).toFixed(2) : share; });
+  } else {
+    nomes.forEach(nm => { valores[nm] = +pessoasMap[nm].total.toFixed(2); });
+  }
+  return { n: st.n, nomes, pessoasMap, totalMesa, pg, totalPago, falta, valores, mesa };
+}
+function restantePessoa(nome, d){
+  const pago = d.pg[safeKeyPagamento(nome)];
+  return Math.max(0, (d.valores[nome] || 0) - (pago ? (Number(pago.valor) || 0) : 0));
+}
+
+function selecionarPessoaPagamento(nome){
+  if (!pagamentoMesa) return;
+  pagamentoMesa.pessoaSel = (pagamentoMesa.pessoaSel === nome) ? null : nome;
+  renderPagamentoMesa();
+}
+function selecionarModoPagamento(modo){
+  if (!pagamentoMesa) return;
+  pagamentoMesa.modo = modo;
+  renderPagamentoMesa();
+}
+function selecionarMetodoPagamento(metodo){
+  if (!pagamentoMesa) return;
+  pagamentoMesa.metodo = metodo;
+  renderPagamentoMesa();
+}
+
+function renderPagamentoMesa(){
+  const d = pagamentoDados();
+  const box = document.getElementById('pagamentoMesaConteudo');
+  if (!d || !box) return;
+  const st = pagamentoMesa;
+  document.getElementById('pagamentoMesaTitulo').textContent = '💳 Pagamento — Mesa ' + d.n;
+  let html = '<div class="pedido-total"><span>Total da mesa</span><span>' + formatMoney(d.totalMesa) + '</span></div>' +
+    '<div class="pedido-total"><span>Já pago</span><span>' + formatMoney(d.totalPago) + '</span></div>' +
+    '<div class="pedido-total"><span>Falta</span><span>' + formatMoney(d.falta) + '</span></div>';
+  if (d.nomes.length > 1) {
+    html += '<div style="display:flex;gap:8px;margin:12px 0;"><button class="btn-mini ' + (st.modo === 'consumo' ? 'primary' : '') + '" style="flex:1;" onclick="selecionarModoPagamento(\'consumo\')">Cada um paga o seu</button><button class="btn-mini ' + (st.modo === 'igual' ? 'primary' : '') + '" style="flex:1;" onclick="selecionarModoPagamento(\'igual\')">Dividir igualmente</button></div>';
+  }
+  html += '<div style="margin:6px 0 4px;font-weight:800;font-size:13px;">Quem vai pagar</div>';
+  d.nomes.forEach(nm => {
+    const pago = d.pg[safeKeyPagamento(nm)];
+    const valor = d.valores[nm];
+    const sel = st.pessoaSel === nm;
+    html += '<div class="pag-pessoa' + (sel ? ' sel' : '') + (pago ? ' pago' : '') + '"' + (pago ? '' : ' onclick="selecionarPessoaPagamento(\'' + nm.replace(/'/g, "\\'") + '\')"') + '>' +
+      '<div><div style="font-weight:700;font-size:14px;">👤 ' + escapeHtml(nm) + '</div>' +
+      '<div style="font-size:12px;color:var(--ash);">' + (pago ? '✅ Pago via ' + metodoLabel(pago.metodo) + (pago.troco ? ' · troco ' + formatMoney(pago.troco) : '') : (st.modo === 'igual' ? 'Parte igual' : 'Consumo') + ' · ' + (sel ? 'selecionado' : 'toque para selecionar')) + '</div></div>' +
+      '<b>' + formatMoney(pago ? pago.valor : valor) + '</b></div>';
+  });
+  html += '<div style="margin:12px 0 4px;font-weight:800;font-size:13px;">Como vai pagar</div><div style="display:flex;gap:8px;">' +
+    ['pix', 'cartao', 'dinheiro'].map(m => '<button class="btn-mini ' + (st.metodo === m ? 'primary' : '') + '" style="flex:1;" onclick="selecionarMetodoPagamento(\'' + m + '\')">' + metodoLabel(m) + '</button>').join('') + '</div>';
+  if (st.metodo === 'pix') {
+    if (configLoja.pixChave) html += '<div class="pix-box" style="margin-top:10px;"><div style="font-size:13px;color:var(--ash);">Chave Pix' + (configLoja.pixNome ? ' · ' + escapeHtml(configLoja.pixNome) : '') + ':</div><div style="display:flex;gap:8px;align-items:center;margin-top:6px;"><b style="font-size:13.5px;word-break:break-all;flex:1;">' + escapeHtml(configLoja.pixChave) + '</b><button class="btn-mini" onclick="copiarChavePix()">Copiar</button></div></div>';
+    else html += '<div style="font-size:12.5px;color:#ffb020;margin-top:10px;">⚠️ Chave Pix não cadastrada — cadastre na Config do admin.</div>';
+  }
+  const devido = st.pessoaSel ? restantePessoa(st.pessoaSel, d) : d.falta;
+  if (st.metodo === 'dinheiro') {
+    html += '<div class="field" style="margin-top:10px;"><label>Valor recebido (R$)</label><input id="pagValorRecebido" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Ex: 100" value="' + (st.valorRecebido || '') + '" oninput="pagamentoMesa.valorRecebido = this.value; atualizarTrocoPagamento();"></div>' +
+      '<div id="pagTroco" style="font-size:14px;font-weight:800;margin-top:4px;"></div>';
+  }
+  html += '<div style="display:flex;flex-direction:column;gap:8px;margin-top:14px;">';
+  if (d.falta > 0.005) {
+    if (st.pessoaSel && !d.pg[safeKeyPagamento(st.pessoaSel)]) {
+      html += '<button class="btn-primary" onclick="registrarPagamentoPessoa()">✅ Registrar pagamento de ' + escapeHtml(st.pessoaSel) + ' — ' + formatMoney(restantePessoa(st.pessoaSel, d)) + ' (' + metodoLabel(st.metodo) + ')</button>';
+    }
+    html += '<button class="btn-primary" onclick="registrarPagamentoTotal()">💰 Pagar o restante todo — ' + formatMoney(d.falta) + ' (' + metodoLabel(st.metodo) + ')</button>';
+  } else {
+    html += '<button class="btn-primary btn-whats" onclick="encerrarMesaPaga()">✅ Conta paga — encerrar mesa e ir para o histórico</button>';
+  }
+  html += '</div>';
+  box.innerHTML = html;
+  if (st.metodo === 'dinheiro') atualizarTrocoPagamento();
+}
+
+function atualizarTrocoPagamento(){
+  const el = document.getElementById('pagTroco');
+  const input = document.getElementById('pagValorRecebido');
+  if (!el || !input) return;
+  const d = pagamentoDados();
+  if (!d) return;
+  const devido = pagamentoMesa.pessoaSel ? restantePessoa(pagamentoMesa.pessoaSel, d) : d.falta;
+  const recebido = parseFloat(String(input.value).replace(',', '.')) || 0;
+  if (!recebido) { el.textContent = 'Digite o valor recebido para ver o troco.'; el.style.color = 'var(--ash)'; return; }
+  const diff = recebido - devido;
+  if (diff < -0.005) { el.textContent = '⚠️ Falta ' + formatMoney(-diff) + ' para completar.'; el.style.color = '#ff7b7b'; }
+  else { el.textContent = '💵 Troco: ' + formatMoney(diff); el.style.color = '#7ee2a8'; }
+}
+
+async function registrarPagamentoMesa(chave, valor){
+  const st = pagamentoMesa;
+  const d = pagamentoDados();
+  if (!st || !d) return false;
+  let troco = 0;
+  if (st.metodo === 'dinheiro') {
+    const recebido = parseFloat(String(st.valorRecebido || '0').replace(',', '.')) || 0;
+    if (recebido + 0.005 < valor) { showToast('Valor recebido menor que a conta'); return false; }
+    troco = +(recebido - valor).toFixed(2);
+  }
+  const rec = { metodo: st.metodo, valor: +valor.toFixed(2), troco: troco, por: garcomLogado || 'admin', em: Date.now() };
+  const key = chave === '__total__' ? '__total__' : safeKeyPagamento(chave);
+  const ref = getMesasRef();
+  if (!ref) { showToast('Sem conexão. Tenta de novo.'); return false; }
+  try {
+    const upd = {};
+    upd['pagamentos/' + key] = rec;
+    await ref.child(st.n).update(upd);
+    if (!mesasState[st.n]) mesasState[st.n] = { data: hojeStr() };
+    if (!mesasState[st.n].pagamentos) mesasState[st.n].pagamentos = {};
+    mesasState[st.n].pagamentos[key] = rec;
+    showToast('Pagamento registrado 👍');
+    return true;
+  } catch(e){ showToast('Não consegui registrar. Tenta de novo.'); return false; }
+}
+
+async function registrarPagamentoPessoa(){
+  const d = pagamentoDados();
+  if (!d || !pagamentoMesa.pessoaSel) return;
+  const nome = pagamentoMesa.pessoaSel;
+  const devido = restantePessoa(nome, d);
+  if (devido <= 0.005) { showToast('Essa pessoa já está paga'); return; }
+  const ok = await registrarPagamentoMesa(nome, devido);
+  if (ok) { pagamentoMesa.pessoaSel = null; renderPagamentoMesa(); renderGarcom(); renderMesasAdmin(); }
+}
+async function registrarPagamentoTotal(){
+  const d = pagamentoDados();
+  if (!d || d.falta <= 0.005) return;
+  const ok = await registrarPagamentoMesa('__total__', d.falta);
+  if (ok) { pagamentoMesa.pessoaSel = null; renderPagamentoMesa(); renderGarcom(); renderMesasAdmin(); }
+}
+
+async function encerrarMesaPaga(){
+  const d = pagamentoDados();
+  if (!d) return;
+  if (d.falta > 0.005) { showToast('Ainda falta ' + formatMoney(d.falta) + ' para fechar a conta'); return; }
+  const ref = getMesasRef();
+  const hoje = hojeStr();
+  const pedidosMesa = pedidosAdmin.filter(p => p.data === hoje && p.tipo === 'mesa' && String(p.mesa) === String(d.n) && p.status !== 'cancelado' && p.status !== 'entregue');
+  try {
+    const mesa = mesasState[d.n] || {};
+    if (ref) await ref.child(d.n).set({ data: hoje, fechada: true, fechadaEm: Date.now(), pago: true, pagoPor: garcomLogado || 'admin', pagamentos: mesa.pagamentos || null });
+    if (initFirebase()) {
+      for (const p of pedidosMesa) { try { await fbRef.child(p._key).update({ status: 'entregue' }); } catch(e){} }
+    }
+    pedidosMesa.forEach(p => { p.status = 'entregue'; });
+    fecharPagamentoMesa();
+    showToast('Mesa ' + d.n + ' paga e encerrada 👍');
+    renderAdmin();
+    renderMesasAdmin();
+    renderGarcom();
+    renderHistoricoGarcom();
+  } catch(e){ showToast('Não consegui encerrar a mesa. Tenta de novo.'); }
+}
+
 function abrirHistoricoGarcom(){
   document.getElementById('historicoGarcomOverlay').classList.add('show');
   renderHistoricoGarcom();
@@ -1927,7 +2141,8 @@ function renderHistoricoGarcom(){
     const hora = m.fechadaEm ? new Date(m.fechadaEm).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' }) : '';
     let html = '<div class="pedido-card"><div class="pedido-head"><div><div class="pedido-num">🪑 Mesa ' + n + '</div>' +
       '<div class="pedido-hora">Encerrada' + (hora ? ' às ' + hora : '') + ' · ' + Object.keys(pessoas).length + ' pessoa(s)</div></div>' +
-      '<span class="status-badge status-entregue">Fechada</span></div>';
+      '<span class="status-badge status-entregue">' + (m.pago ? '✅ Pago' : 'Fechada') + '</span></div>' +
+      (m.pago ? '<div style="font-size:12.5px;color:#7ee2a8;margin-top:6px;">✅ Pago' + (metodosPagos(m) ? ' via ' + metodosPagos(m) : '') + (m.pagoPor ? ' · recebido por ' + escapeHtml(m.pagoPor) : '') + '</div>' : '');
     Object.keys(pessoas).forEach(nome => { html += '<div style="font-size:13px;">👤 ' + escapeHtml(nome) + ' — ' + formatMoney(pessoas[nome].total) + '</div>'; });
     html += '<div class="pedido-total"><span>Total da mesa</span><span>' + formatMoney(totalMesa) + '</span></div></div>';
     return html;
@@ -1988,7 +2203,8 @@ function renderMesasGarcom(lista, hoje){
             '</div>';
         });
       });
-      html += '<div class="pedido-total"><span>Total da mesa</span><span>' + formatMoney(totalMesa) + '</span></div></div>';
+      html += '<div class="pedido-total"><span>Total da mesa</span><span>' + formatMoney(totalMesa) + '</span></div>';
+      html += '<div class="pedido-acoes"><button class="btn-mini green" style="width:100%;" onclick="abrirPagamentoMesa(\'' + n + '\')">💳 Cliente quer pagar</button></div></div>';
     }
     return html + '</div>';
   }).join('');
@@ -2204,6 +2420,7 @@ function renderMesasAdmin(){
       '<div class="pedido-acoes">' +
       (mesa.senha ? '<button class="btn-mini" onclick="limparSenhaMesa(\'' + n + '\')">Limpar senha</button>' : '') +
       (contaPedida ? '<button class="btn-mini green" onclick="marcarContaAtendida(\'' + n + '\')">Conta atendida</button>' : '') +
+      '<button class="btn-mini green" onclick="abrirPagamentoMesa(\'' + n + '\')">💳 Cliente quer pagar</button>' +
       '<button class="btn-mini primary" onclick="fecharMesa(\'' + n + '\')">Fechar mesa</button>' +
       '</div></div>';
   }).join('');
@@ -2234,6 +2451,7 @@ document.getElementById('numeroMesa').addEventListener('change', atualizarDicaSe
 document.getElementById('minhaContaOverlay').addEventListener('click', e => { if (e.target.id === 'minhaContaOverlay') fecharMinhaConta(); });
 document.getElementById('pedidoMesaOverlay').addEventListener('click', e => { if (e.target.id === 'pedidoMesaOverlay') fecharPedidoMesa(); });
 document.getElementById('historicoGarcomOverlay').addEventListener('click', e => { if (e.target.id === 'historicoGarcomOverlay') fecharHistoricoGarcom(); });
+document.getElementById('pagamentoMesaOverlay').addEventListener('click', e => { if (e.target.id === 'pagamentoMesaOverlay') fecharPagamentoMesa(); });
 
 
 // ==========================================
