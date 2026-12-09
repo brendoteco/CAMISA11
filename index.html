@@ -2147,14 +2147,14 @@ function nomeJantinhaPorTipo(nome, tipo, baseId){
 // ---------- STATUS DO PEDIDO PARA O CLIENTE (ao vivo) ----------
 function statusClientePedido(p){
   if (p.status === 'entregue') {
-    if (p.tipo === 'entrega') return '<div style="font-size:13px;font-weight:800;color:#7ee2a8;">🛵 Saiu para entrega — está a caminho!</div>';
-    if (p.tipo === 'retirada') return '<div style="font-size:13px;font-weight:800;color:#7ee2a8;">✅ Pedido retirado — obrigado!</div>';
-    return '<div style="font-size:13px;font-weight:800;color:#7ee2a8;">✅ Entregue na sua mesa' + (p.entreguePor ? ' pelo garçom ' + escapeHtml(p.entreguePor) : '') + '</div>';
+    if (p.tipo === 'entrega') return '<div style="font-size:16px;font-weight:800;color:#dc2626;">🛵 Saiu para entrega — está a caminho!</div>';
+    if (p.tipo === 'retirada') return '<div style="font-size:13px;font-weight:800;color:#16a34a;">✅ Pedido retirado — obrigado!</div>';
+    return '<div style="font-size:13px;font-weight:800;color:#16a34a;">✅ Entregue na sua mesa' + (p.entreguePor ? ' pelo garçom ' + escapeHtml(p.entreguePor) : '') + '</div>';
   }
   if (p.status === 'pronto') {
-    if (p.tipo === 'retirada') return '<div style="font-size:13px;font-weight:800;color:#7ee2a8;">📦 Está pronto — pode buscar na loja!</div>';
-    if (p.tipo === 'entrega') return '<div style="font-size:13px;font-weight:800;color:#7ee2a8;">✅ Pronto — já vai sair para entrega</div>';
-    return '<div style="font-size:13px;font-weight:800;color:#7ee2a8;">✅ Pronto — o garçom já vai levar na sua mesa</div>';
+    if (p.tipo === 'retirada') return '<div style="font-size:13px;font-weight:800;color:#16a34a;">📦 Está pronto — pode buscar na loja!</div>';
+    if (p.tipo === 'entrega') return '<div style="font-size:13px;font-weight:800;color:#16a34a;">✅ Pronto — já vai sair para entrega</div>';
+    return '<div style="font-size:13px;font-weight:800;color:#16a34a;">✅ Pronto — o garçom já vai levar na sua mesa</div>';
   }
   const emPreparo = p.status === 'preparo' || p.cozinhaPor || p.churrasqueiroPor || p.garcom;
   if (emPreparo) {
@@ -2162,7 +2162,7 @@ function statusClientePedido(p){
     if (p.cozinhaPor) quem.push('a cozinha');
     if (p.churrasqueiroPor) quem.push('o churrasqueiro');
     if (p.garcom) quem.push('o garçom ' + p.garcom);
-    return '<div style="font-size:13px;font-weight:800;color:#ffb020;">👨‍🍳 Em preparo' + (quem.length ? ' — com ' + escapeHtml(quem.join(', ')) : '') + '</div>';
+    return '<div style="font-size:13px;font-weight:800;color:#16a34a;">👨‍🍳 Em preparo' + (quem.length ? ' — com ' + escapeHtml(quem.join(', ')) : '') + '</div>';
   }
   return '<div style="font-size:13px;font-weight:700;color:var(--ash);">🕐 Pedido recebido — aguardando a equipe</div>';
 }
@@ -2218,12 +2218,18 @@ function renderMeuPedido(){
   if (!res || !nome) return;
   if (!_clienteCarregado) { res.innerHTML = '<div class="admin-empty">Buscando seu pedido...</div>'; return; }
   const meus = pedidosCliente.filter(p => p && p.data === hojeStr() && (p.nome || '').trim().toLowerCase() === nome.toLowerCase() && p.status !== 'cancelado');
-  meus.sort((a,b) => (a.ts || 0) - (b.ts || 0));
+  const emAndamento = p => p.status === 'novo' || p.status === 'preparo' || p.status === 'pronto';
+  meus.sort((a,b) => {
+    const aa = emAndamento(a) ? 0 : 1, bb = emAndamento(b) ? 0 : 1;
+    if (aa !== bb) return aa - bb;
+    return (b.ts || 0) - (a.ts || 0);
+  });
   if (!meus.length) { res.innerHTML = '<div class="admin-empty">Nada encontrado para <b>' + escapeHtml(nome) + '</b> hoje.</div>'; return; }
   let html = '';
   meus.forEach(p => {
     const tipoTxt = p.tipo === 'mesa' ? '🪑 Mesa ' + (p.mesa || '') : p.tipo === 'entrega' ? '🛵 Entrega' : '📦 Retirada';
     html += '<div style="margin-bottom:14px;border-bottom:1px solid var(--line);padding-bottom:10px;"><div style="font-size:12px;color:var(--ash);">Pedido #' + (p.num || '') + ' · ' + tipoTxt + ' · ' + (p.hora || '') + '</div>';
+    if (p.ts) html += '<div style="font-size:13px;margin:4px 0;color:var(--ash);">Tempo de espera: <span data-espera-ts="' + p.ts + '" style="color:#dc2626;font-weight:700;font-size:15px;">⏱️ ' + tempoEsperaTxt(p.ts) + '</span></div>';
     html += statusClientePedido(p);
     (p.itens || []).forEach(i => { html += '<div style="font-size:13px;">' + i.qtd + 'x ' + escapeHtml(i.nome) + ' — ' + formatMoney(i.preco * i.qtd) + '</div>'; });
     html += '<div style="font-size:13px;font-weight:800;margin-top:4px;">Total: ' + formatMoney(p.total || 0) + '</div></div>';
