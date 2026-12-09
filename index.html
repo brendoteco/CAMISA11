@@ -568,6 +568,7 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
   <div class="hero-actions" style="margin-top:10px;">
     <a class="chip" href="https://maps.app.goo.gl/y1GnoyTPx3HTjcHv6" target="_blank" rel="noopener noreferrer" style="text-decoration:none;"><i class="fa-solid fa-location-dot"></i> Como chegar</a>
     <a class="chip" href="https://www.instagram.com/bar_jantinha_camisa11" target="_blank" rel="noopener noreferrer" style="text-decoration:none;"><i class="fa-brands fa-instagram"></i> @bar_jantinha_camisa11</a>
+    <div class="chip" onclick="abrirQrCardapio()" style="cursor:pointer;"><i class="fa-solid fa-qrcode"></i> QR Code do cardápio</div>
   </div>
 </section>
 
@@ -900,6 +901,21 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
     <div class="sheet-footer">
       <button class="btn-primary" id="confirmSimBtn" onclick="responderConfirmacao(true)">Sim, confirmar</button>
       <button class="btn-mini" onclick="responderConfirmacao(false)" style="width:100%;margin-top:8px;">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<!-- QR CODE DO CARDAPIO -->
+<div class="overlay" id="qrCardapioOverlay" onclick="if(event.target===this) fecharQrCardapio()">
+  <div class="sheet">
+    <div class="sheet-header">
+      <h2>QR Code do cardápio</h2>
+      <button onclick="fecharQrCardapio()"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div class="sheet-body" style="text-align:center;padding:24px 18px;">
+      <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAAGQAQMAAAC6caSPAAAABlBMVEX///8AAABVwtN+AAAACXBIWXMAAA7EAAAOxAGVKw4bAAACJElEQVR4nO3bO27DMAwGYAYZMvoIPoqP5hzNR8kRMnYIwkp8SWpToAVKZfm5tLb0eSJkilaIEIjsWDjiUS75w+6f+UZ6+057m3MHAfk78WzbH7RyIZsOlAu68GEjGicQkFnkYvkqmVziWUfP5Z9KTjqy1oEDBOQNRDPZyE1WWxCQd5MSkrzM10pKbAwC8hZiIQP6ql9qbbrKyCkeRj+UCiAgCSTCSaypcdHmgIDMIC+iX2B/GSAg/0qWSFHPV09eKUdLbbqoj0IVBGQC0XJUkpc5Wp3WU2qhOX4HAZlFurd7a3VKg8k2RkOAgOQTTd6yjNosaXXudYHtcvzLmgwCkkpIBmJWN7DW2YdPouECBCSVSE9pi3wla3Wy+D7q5K4NBQKSS7zofES++tbJatPdLlsmg4CkEiKtQNvb3XtK3D4Z1T9lZrz3QUCyCflXyTqgxL4FDRUo90UACEgqkbX0iF0S2fE38iOaVqi2E0ggIDMIkfbZ2XdJ0lM6D7P6h4GAzCEtInntQMdWb1zrTp7ivQ8CMou0c0ZdT8kKVbYFlrktsCAgiWSItd7VnpLv5G2BXQ2CgMwgL87C9T2lbTg5rA8GAcknnsa+X9eekt3c2DOZXpQKICBpxBua/a8puguLYfMOAjKTxBbdPl6y7eRv42d0EJCZJHpK9K0IYPt1LwjIDGIR5OkXbU2l/isRCEg+ibBZmq/Sge8bTLH0goCkEwQiNz4B/HuExJ3J618AAAAASUVORK5CYII=" alt="QR Code do cardápio" style="width:240px;height:240px;max-width:80vw;border-radius:12px;background:#fff;padding:8px;">
+      <p style="font-size:14px;line-height:1.5;margin:16px 0 0;">Aponte a câmera do celular para abrir o cardápio.</p>
+      <p style="font-size:12px;color:var(--ash);margin:6px 0 0;">brendoteco.github.io/CAMISA11</p>
     </div>
   </div>
 </div>
@@ -1377,6 +1393,8 @@ function atualizarHintEndereco(){
   } catch(e){}
 }
 function fecharCheckout(){ document.getElementById('checkoutOverlay').classList.remove('show'); }
+function abrirQrCardapio(){ document.getElementById('qrCardapioOverlay').classList.add('show'); }
+function fecharQrCardapio(){ document.getElementById('qrCardapioOverlay').classList.remove('show'); }
 
 function popularMesas(){
   const sel = document.getElementById('numeroMesa');
