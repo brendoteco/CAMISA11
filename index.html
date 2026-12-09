@@ -1963,7 +1963,7 @@ function renderAlertaProntoGarcom(){
   const prontos = pedidosAdmin.filter(p => p.data === hoje && p.status !== 'cancelado' && p.status !== 'entregue' && (p.cozinhaPronto || detalhesEspetosProntos(p)));
   prontos.sort((a,b) => (a.ts || 0) - (b.ts || 0));
   if (!prontos.length) { box.innerHTML = ''; return; }
-  box.innerHTML = prontos.map(p => {
+  box.innerHTML = prontos.map((p, idx) => {
     const partes = dividirPedido(p);
     const marmitaPronta = partes.marmitas.length > 0 && p.cozinhaPronto;
     const espetoPronto = !!detalhesEspetosProntos(p);
@@ -1976,7 +1976,9 @@ function renderAlertaProntoGarcom(){
     }
     const onde = p.tipo === 'mesa' ? 'Mesa ' + (p.mesa || '') : p.tipo === 'entrega' ? 'Entrega' : 'Retirada';
     const titulo = tudoPronto ? 'Pedido pronto! Venha buscar a marmita e o churrasco' : 'Pronto para buscar';
-    return '<button class="alerta-novo-pedido pisca-verde" style="margin-bottom:8px;" onclick="verPedidoProntoGarcom(\'' + p._key + '\')">🍖 ' + onde + ' · Pedido #' + (p.num || '') + ' — ' + titulo + '<br><span style="font-size:12px;font-weight:600;">' + detalhes.map(escapeHtml).join(' · ') + '</span></button>';
+    const ordem = idx + 1;
+    const ehPrimeiro = idx === 0;
+    return '<button class="alerta-novo-pedido pisca-verde" style="margin-bottom:8px;' + (ehPrimeiro ? 'font-size:17px;padding:14px 12px;' : '') + '" onclick="verPedidoProntoGarcom(\'' + p._key + '\')"><span style="font-size:' + (ehPrimeiro ? '32' : '20') + 'px;font-weight:900;margin-right:8px;">' + ordem + '</span>🍖 ' + onde + ' · Pedido #' + (p.num || '') + ' — ' + titulo + '<br><span style="font-size:12px;font-weight:600;">' + detalhes.map(escapeHtml).join(' · ') + '</span></button>';
   }).join('');
 }
 function verPedidoProntoGarcom(key){
