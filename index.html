@@ -2925,6 +2925,8 @@ function dividirPedido(p){
   });
   return { espetos, marmitas, outros };
 }
+const VERDE = '<span style="color:#16a34a;font-weight:700;font-size:15px">';
+const VERMELHO = '" style="color:#dc2626;font-weight:700;font-size:15px">';
 function tempoEsperaTxt(ts){
   ts = Number(ts) || 0;
   if (!ts) return '';
