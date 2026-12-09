@@ -601,9 +601,9 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
         <label>Observações (opcional)</label>
         <textarea id="obsPedido" placeholder="Ex: sem cebola, ponto da carne, troco para..."></textarea>
       </div>
-      <div class="field" id="campoPix" style="display:none;">
-        <label>Pagamento via Pix</label>
-        <div class="pix-box">
+      <div class="field" id="campoPix">
+        <label>Pagamento</label>
+        <div class="pix-box" id="pixBox">
           <div style="font-size:13px;color:var(--ash);">Pague com Pix antes ou junto com o pedido:</div>
           <div style="display:flex;gap:8px;align-items:center;margin-top:6px;">
             <b id="pixChaveCliente" style="font-size:13.5px;word-break:break-all;flex:1;"></b>
@@ -759,6 +759,7 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
         <input id="equipeSenhaInput" type="password" placeholder="Sua senha" autocomplete="off">
       </div>
       <div id="equipeErro" style="display:none;color:#ff7b7b;font-size:12.5px;"></div>
+      <div style="font-size:12px;color:var(--ash);margin-top:8px;line-height:1.5;">Primeira vez? Preencha seu nome e uma senha acima e toque em <b>Criar minha conta</b> — o admin aprova e você já entra.</div>
     </div>
     <div class="sheet-footer">
       <button class="btn-primary" onclick="confirmarEquipe()"><i class="fa-solid fa-bell-concierge"></i> Entrar</button>
@@ -2143,11 +2144,19 @@ let pagamentoEscolhido = 'local';
 function atualizarPixCheckout(){
   const box = document.getElementById('campoPix');
   if (!box) return;
+  const pixBox = document.getElementById('pixBox');
+  const btnPix = document.querySelector('[data-pag="pix"]');
   if (configLoja.pixChave) {
-    box.style.display = '';
+    if (pixBox) pixBox.style.display = '';
+    if (btnPix) btnPix.style.display = '';
     document.getElementById('pixChaveCliente').textContent = configLoja.pixChave;
     document.getElementById('pixNomeCliente').textContent = configLoja.pixNome ? 'Recebedor: ' + configLoja.pixNome : '';
-  } else box.style.display = 'none';
+  } else {
+    if (pixBox) pixBox.style.display = 'none';
+    if (btnPix) btnPix.style.display = 'none';
+    pagamentoEscolhido = 'local';
+    document.querySelectorAll('[data-pag]').forEach(x => x.classList.toggle('active', x.dataset.pag === 'local'));
+  }
 }
 async function copiarChavePix(){
   const chave = configLoja.pixChave || '';
@@ -2549,7 +2558,7 @@ async function cadastrarEquipe(){
   const nome = (document.getElementById('equipeNomeInput').value || '').trim();
   const senha = (document.getElementById('equipeSenhaInput').value || '').trim();
   const erro = document.getElementById('equipeErro');
-  if (!nome || senha.length < 4) { erro.textContent = 'Digite seu nome e uma senha com 4 ou mais caracteres.'; erro.style.display = 'block'; erro.style.color = '#ff7b7b'; return; }
+  if (!nome || senha.length < 4) { erro.textContent = 'Digite seu nome e uma senha com 4 ou mais caracteres.'; erro.style.display = 'block'; erro.style.color = '#ff7b7b'; showToast('Digite seu nome e uma senha com 4 ou mais caracteres'); return; }
   if (!initFirebase()) { erro.textContent = 'Sem conexão. Tenta de novo.'; erro.style.display = 'block'; erro.style.color = '#ff7b7b'; return; }
   try {
     const ref = getEquipeRef(papelLogin);
