@@ -2796,7 +2796,15 @@ function dividirPedido(p){
   (p.itens || []).forEach(i => {
     const cat = categoriaDoItemPedido(i);
     if (cat === 'tradicionais' || cat === 'especiais') espetos.push(i);
-    else if (cat === 'jantinhas') marmitas.push(i);
+    else if (cat === 'jantinhas') {
+      marmitas.push(i);
+      const mEspeto = String(i.nome || '').match(/\(espetinho:\s*(.*?)\)/);
+      if (mEspeto) {
+        const nomeEspeto = mEspeto[1].trim();
+        const espetoCard = CARDAPIO.find(c => c.nome === nomeEspeto);
+        espetos.push({ nome: nomeEspeto, qtd: i.qtd, preco: espetoCard ? espetoCard.preco : 0, baseId: espetoCard ? espetoCard.id : i.baseId, cat: 'tradicionais', deJantinha: true });
+      }
+    }
     else outros.push(i);
   });
   return { espetos, marmitas, outros };
@@ -3358,7 +3366,7 @@ function renderParteView(papel){
   const resumoTiposHtml = linhasResumoTipos ? '<div class="resumo-tipos"><div class="resumo-titulo">' + (papel === 'cozinha' ? '🍲 Marmitas para entregar' : '🥩 Espetinhos para entregar') + '</div>' + linhasResumoTipos + '</div>' : '';
   lista.innerHTML = resumoTiposHtml + '<div class="admin-empty" style="margin-bottom:10px;">' + dicaFiltroParte + '</div>' + deHoje.map(p => {
     const itens = dividirPedido(p)[campoItens];
-    const itensHtml = itens.map(i => '<div>' + i.qtd + 'x ' + escapeHtml(i.nome) + '</div>').join('');
+    const itensHtml = itens.map(i => '<div>' + i.qtd + 'x ' + escapeHtml(i.nome) + (i.deJantinha ? ' (na jantinha)' : '') + '</div>').join('');
     const tipoTxt = p.tipo === 'mesa' ? '🪑 Mesa ' + (p.mesa || '') : p.tipo === 'entrega' ? '🛵 Entrega' : '📦 Retirada';
     const pronto = !!p[prontoCampo];
     const por = p[porCampo];
