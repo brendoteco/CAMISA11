@@ -1688,7 +1688,9 @@ async function verificarSenhaMesa(){
       return false;
     }
     if (digitada) {
-      await ref.child(n).set({ senha: digitada, data: hojeStr(), abertaEm: Date.now(), contaPedida: false });
+      const upd = { senha: digitada, data: hojeStr(), abertaEm: Date.now() };
+      if (mesa && mesa.fechada) { upd.fechada = null; upd.fechadaEm = null; upd.contaPedida = false; upd.contaPedidaPor = null; upd.contaPedidaEm = null; }
+      await ref.child(n).update(upd);
       salvarSessaoMesaLocal(n, digitada);
       showToast('Senha da Mesa ' + n + ' criada: ' + digitada + ' — passa para quem está com você');
     }
@@ -2113,11 +2115,17 @@ function carregarConfigLoja(){
 function renderConfigLoja(){
   const g = id => document.getElementById(id);
   if (!g('cfgPixChave')) return;
-  g('cfgPixChave').value = configLoja.pixChave || '';
-  g('cfgPixNome').value = configLoja.pixNome || '';
-  g('cfgWaChurrasqueiro').value = configLoja.waChurrasqueiro || '';
-  g('cfgWaCozinha').value = configLoja.waCozinha || '';
-  g('cfgWaCaixa').value = configLoja.waCaixa || '';
+  const idsCfg = ['cfgPixChave', 'cfgPixNome', 'cfgWaChurrasqueiro', 'cfgWaCozinha', 'cfgWaCaixa'];
+  const digitado = {};
+  idsCfg.forEach(id => { const el = g(id); if (el && (el.value || document.activeElement === el)) digitado[id] = el.value; });
+  const foco = document.activeElement && document.activeElement.id;
+  const pos = document.activeElement && typeof document.activeElement.selectionStart === 'number' ? document.activeElement.selectionStart : null;
+  g('cfgPixChave').value = (id => id in digitado ? digitado[id] : (configLoja.pixChave || ''))('cfgPixChave');
+  g('cfgPixNome').value = (id => id in digitado ? digitado[id] : (configLoja.pixNome || ''))('cfgPixNome');
+  g('cfgWaChurrasqueiro').value = (id => id in digitado ? digitado[id] : (configLoja.waChurrasqueiro || ''))('cfgWaChurrasqueiro');
+  g('cfgWaCozinha').value = (id => id in digitado ? digitado[id] : (configLoja.waCozinha || ''))('cfgWaCozinha');
+  g('cfgWaCaixa').value = (id => id in digitado ? digitado[id] : (configLoja.waCaixa || ''))('cfgWaCaixa');
+  if (foco && foco in digitado) { const el = g(foco); if (el) { el.focus(); if (pos !== null) { try { el.setSelectionRange(pos, pos); } catch(e){} } } }
   renderImpressorasConfig();
 }
 async function salvarConfigLoja(){
@@ -2330,9 +2338,9 @@ function imprimirRotaPorChave(key, destino){
 }
 async function imprimirTodasRotas(p){
   const partes = dividirPedido(p);
-  if (partes.espetos.length) imprimirRota(p, 'churrasqueiro', true);
-  if (partes.marmitas.length) imprimirRota(p, 'cozinha', true);
-  imprimirRota(p, 'caixa', true);
+  if (partes.espetos.length) await imprimirRota(p, 'churrasqueiro', true);
+  if (partes.marmitas.length) await imprimirRota(p, 'cozinha', true);
+  await imprimirRota(p, 'caixa', true);
 }
 async function testarImpressoraRota(destino){
   if (!(await garantirImpressoraRota(destino))) { showToast('Conecte a impressora primeiro!'); return; }
@@ -2436,6 +2444,12 @@ function carregarEquipe(){
 function renderEquipeAdmin(){
   const wrap = document.getElementById('cfgEquipe');
   if (!wrap) return;
+  const digitado = {};
+  PAPEIS_EQUIPE.forEach(pp => {
+    ['cfgEquipeNome-' + pp.id, 'cfgEquipeSenha-' + pp.id].forEach(id => { const el = document.getElementById(id); if (el && (el.value || document.activeElement === el)) digitado[id] = el.value; });
+  });
+  const foco = document.activeElement && document.activeElement.id;
+  const pos = document.activeElement && typeof document.activeElement.selectionStart === 'number' ? document.activeElement.selectionStart : null;
   wrap.innerHTML = PAPEIS_EQUIPE.map(pp => {
     const lista = equipeListas[pp.id] || [];
     const pendentes = lista.filter(m => m.status === 'pendente');
@@ -2451,6 +2465,8 @@ function renderEquipeAdmin(){
           : '<button class="btn-mini" onclick="removerMembroEquipe(\'' + pp.id + '\',\'' + m._key + '\')">Remover</button>') +
         '</div>').join('') : '<div class="admin-empty">Ninguém cadastrado ainda.</div>') + '</div>';
   }).join('');
+  Object.keys(digitado).forEach(id => { const el = document.getElementById(id); if (el) el.value = digitado[id]; });
+  if (foco && foco in digitado) { const el = document.getElementById(foco); if (el) { el.focus(); if (pos !== null) { try { el.setSelectionRange(pos, pos); } catch(e){} } } }
 }
 async function adicionarMembroEquipe(papel){
   const nome = (document.getElementById('cfgEquipeNome-' + papel).value || '').trim();
