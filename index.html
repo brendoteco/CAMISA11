@@ -1637,6 +1637,10 @@ function iniciarEscutaAdmin(){
       const cozinhaFicouPronta = !antes.cozinhaPronto && p.cozinhaPronto;
       const espetoFicouPronto = !antes.churrasqueiroPronto && p.churrasqueiroPronto;
       pedidosAdmin[i] = p; renderAdmin(); if (papelAtivo) renderEquipe();
+      if (antes.status !== 'entregue' && p.status === 'entregue' && (papelAtivo === 'cozinha' || papelAtivo === 'churrasqueiro')) {
+        const ondeEnt = p.tipo === 'mesa' ? 'Mesa ' + (p.mesa || '') : p.tipo === 'entrega' ? 'Entrega' : 'Retirada';
+        showToast('✅ Garçom ' + (p.entreguePor || p.garcom || '') + ' entregou o pedido #' + (p.num || '') + ' (' + ondeEnt + ') — saiu da sua fila');
+      }
       if (papelAtivo === 'garcom' && p.status !== 'entregue' && (cozinhaFicouPronta || espetoFicouPronto)) {
         const onde = p.tipo === 'mesa' ? 'Mesa ' + (p.mesa || '') : p.tipo === 'entrega' ? 'Entrega' : 'Retirada';
         const oque = (cozinhaFicouPronta && espetoFicouPronto) ? 'a marmita e o churrasco' : cozinhaFicouPronta ? 'a marmita' : 'o churrasco';
@@ -1851,7 +1855,7 @@ function renderAdmin(){
   if (!lista) return;
   const hoje = new Date().toLocaleDateString('pt-BR');
   const deHoje = pedidosAdmin.filter(p => p.data === hoje);
-  const visiveis = deHoje.filter(p => filtroAdmin === 'todos' || p.status === filtroAdmin);
+  const visiveis = deHoje.filter(p => filtroAdmin === 'todos' ? p.status !== 'entregue' : p.status === filtroAdmin);
   visiveis.sort((a, b) => {
     const pend = p => (p.status === 'novo' || p.status === 'preparo') ? 0 : 1;
     const pa = pend(a), pb = pend(b);
@@ -3872,7 +3876,7 @@ function renderParteView(papel){
   const campoItens = papel === 'cozinha' ? 'marmitas' : 'espetos';
   const prontoCampo = papel === 'cozinha' ? 'cozinhaPronto' : 'churrasqueiroPronto';
   const porCampo = papel === 'cozinha' ? 'cozinhaPor' : 'churrasqueiroPor';
-  const deHoje = pedidosAdmin.filter(p => p.data === hoje && p.status !== 'cancelado' && dividirPedido(p)[campoItens].length > 0);
+  const deHoje = pedidosAdmin.filter(p => p.data === hoje && p.status !== 'cancelado' && p.status !== 'entregue' && dividirPedido(p)[campoItens].length > 0);
   deHoje.sort((a,b) => (b.ts || 0) - (a.ts || 0));
   const viuCampo = papel === 'cozinha' ? 'cozinhaViu' : 'churrasqueiroViu';
   const vistaAberta = document.getElementById('garcomView') && document.getElementById('garcomView').classList.contains('show');
