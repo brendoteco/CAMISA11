@@ -798,6 +798,17 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
         <label>WhatsApp do caixa (comanda completa)</label>
         <input id="cfgWaCaixa" type="tel" placeholder="Ex: 61999999999" autocomplete="off">
       </div>
+      <div id="assinaturaAdminBox" style="display:none;margin-top:18px;border-top:1px solid var(--line);padding-top:14px;">
+        <div class="rota-label">🔑 Assinatura — 2 meses grátis + R$ 199/mês</div>
+        <p style="color:var(--ash);font-size:12px;line-height:1.5;">Só o Bruno libera o cliente: confirma o Pix de R$ 199 no Neon e toca em "Liberar por 30 dias" ou digita a senha de liberação no aviso de pagamento.</p>
+        <div id="assinaturaInfo" style="font-size:13px;line-height:1.7;margin-bottom:10px;"></div>
+        <div class="field">
+          <label>Senha de liberação (só o Bruno sabe)</label>
+          <input id="cfgAssinaturaSenha" type="text" placeholder="Crie uma senha para liberar o cliente" autocomplete="off">
+        </div>
+        <button class="btn-mini" onclick="salvarSenhaAssinatura()" style="width:100%;margin-bottom:8px;">Salvar senha de liberação</button>
+        <button class="btn-primary" onclick="liberarAssinaturaAdmin()" style="width:100%;"><i class="fa-solid fa-unlock"></i> Liberar por 30 dias</button>
+      </div>
       <div id="cfgEquipe"></div>
       <div class="rota-label">Impressoras Bluetooth — uma para cada lugar</div>
       <div id="cfgImpressoras"></div>
@@ -916,6 +927,60 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
       <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAAGQAQMAAAC6caSPAAAABlBMVEX///8AAABVwtN+AAAACXBIWXMAAA7EAAAOxAGVKw4bAAACJElEQVR4nO3bO27DMAwGYAYZMvoIPoqP5hzNR8kRMnYIwkp8SWpToAVKZfm5tLb0eSJkilaIEIjsWDjiUS75w+6f+UZ6+057m3MHAfk78WzbH7RyIZsOlAu68GEjGicQkFnkYvkqmVziWUfP5Z9KTjqy1oEDBOQNRDPZyE1WWxCQd5MSkrzM10pKbAwC8hZiIQP6ql9qbbrKyCkeRj+UCiAgCSTCSaypcdHmgIDMIC+iX2B/GSAg/0qWSFHPV09eKUdLbbqoj0IVBGQC0XJUkpc5Wp3WU2qhOX4HAZlFurd7a3VKg8k2RkOAgOQTTd6yjNosaXXudYHtcvzLmgwCkkpIBmJWN7DW2YdPouECBCSVSE9pi3wla3Wy+D7q5K4NBQKSS7zofES++tbJatPdLlsmg4CkEiKtQNvb3XtK3D4Z1T9lZrz3QUCyCflXyTqgxL4FDRUo90UACEgqkbX0iF0S2fE38iOaVqi2E0ggIDMIkfbZ2XdJ0lM6D7P6h4GAzCEtInntQMdWb1zrTp7ivQ8CMou0c0ZdT8kKVbYFlrktsCAgiWSItd7VnpLv5G2BXQ2CgMwgL87C9T2lbTg5rA8GAcknnsa+X9eekt3c2DOZXpQKICBpxBua/a8puguLYfMOAjKTxBbdPl6y7eRv42d0EJCZJHpK9K0IYPt1LwjIDGIR5OkXbU2l/isRCEg+ibBZmq/Sge8bTLH0goCkEwQiNz4B/HuExJ3J618AAAAASUVORK5CYII=" alt="QR Code do cardápio" style="width:240px;height:240px;max-width:80vw;border-radius:12px;background:#fff;padding:8px;">
       <p style="font-size:14px;line-height:1.5;margin:16px 0 0;">Aponte a câmera do celular para abrir o cardápio.</p>
       <p style="font-size:12px;color:var(--ash);margin:6px 0 0;">brendoteco.github.io/CAMISA11</p>
+    </div>
+  </div>
+</div>
+
+<!-- ASSINATURA / PAGAMENTO -->
+<div class="overlay" id="assinaturaOverlay" onclick="if(event.target===this) fecharPromptAssinatura()">
+  <div class="sheet">
+    <div class="sheet-header">
+      <h2 id="assinaturaTitulo">Sua assinatura vence em breve</h2>
+      <button id="assinaturaFecharBtn" onclick="fecharPromptAssinatura()"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div class="sheet-body" style="text-align:center;padding:20px 18px;">
+      <p id="assinaturaAviso" style="font-size:14px;line-height:1.5;margin:0 0 12px;">Faltam poucos dias para vencer. Pague para não bloquear.</p>
+      <p style="font-size:13px;line-height:1.5;color:var(--ash);margin:0 0 14px;">Site de pedidos completo: cardápio digital, pedidos pelo celular (mesa, retirada e entrega), painel para receber e acompanhar os pedidos e impressão da comanda. Mensalidade fixa de <b style="color:var(--gold);">R$ 199/mês</b> — sem comissão por pedido. Os 2 primeiros meses são grátis.</p>
+      <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAAGQAQMAAAC6caSPAAAABlBMVEX///8AAABVwtN+AAAACXBIWXMAAA7EAAAOxAGVKw4bAAAC30lEQVR4nO2cO5KkMAyGRU1AyBE4CkfrPhpH4QiEBFRrrZdtdrdm4pF/RR5aH9FfelkMEWxk29jtTV9c/p74vejfH3od5clWDlR+cruBpEJOFYF52gvO4rDLw7U4bBcZS/EESCZExHBNKphyKA6snhPzQaQ/sSmniApIVkQFE+w+W5QgmhkIkP9qrChqF4ezSutHWQL57UjNLzdZWiHPJq9DX/L5JiUB+eUIuxkiDueXx431bogbkFTIXyY5YpHnM/fIv45ABkVMY5JExEJjbK0o9ewST4DkQSS/rJccI4ks9SWuHDm05hRIIqQ8IKkuOHTSqguVENnbymGK2hJIHuRugqkNpno6Ep7Lx/QEZGxEG0+1m3RyRTbA9GxSR1j7Yj5AUiElnqzsPYjWEjHArFNrizlSXQDJhmgIiNpSztpZkFUXLb9Y6iEgoyPlrBrTwKLFZxWb9iCRX+TdrX8BkgJReayRX6wVJUs0NrekrszwyRWQLIjll+sRJcQuCw3dHFtqyxVIKqSNHOWgqyzG1uDgl1l8RosBZGREmxH57RV3nRpGNtHZERqLVrSVo0BSIBo91ssmV7b71OeX7raLCEg2pBtDic1eZEYHakXFEflFDUgeRKLE0UrNKZZb6gJkrMl1yQLIuIhHGD/E5Mp2n1Rj2pNKl7pYxgGSCpHqIjwpFiA1wqz9biTrXegNJBOyne4ZxYbZ5guQ3RXns3sFMjCi+aW1otS9hONzm64rAZIIkVNccmlgic9t3kQxtWbbkQCSDomthppWYgzlV5wxyXyWo0AyIM1scdo3qNmbU64rkRpJgAyPbK6gWIKKnrR2JdGTbqeNr4FkQupXNrXxpHq3Re1jq7YfBSQTEvmlfmWj+rnqWPublAQkDxIFJPkQsg0i1ggpQIA8kM0X3lxst+efml+AZEPUZ/J/2OKBxRPN886iXnECSYNwhAIdQ10RMGZ/vFN0qU0wQAZGYOPaH6uBaHB5zPaHAAAAAElFTkSuQmCC" alt="QR Code Pix R$ 199" style="width:220px;height:220px;max-width:80vw;border-radius:12px;background:#fff;padding:8px;">
+      <p style="font-size:14px;font-weight:700;margin:14px 0 4px;">Pague R$ 199,00 no Pix</p>
+      <p style="font-size:12px;color:var(--ash);margin:0 0 10px;">Aponte a câmera para o QR Code ou copia o código abaixo.</p>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <code id="assinaturaPixCodigo" style="flex:1;font-size:10px;word-break:break-all;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:8px;text-align:left;">00020126360014br.gov.bcb.pix0114+55619985494085204000053039865406199.005802BR5905Bruno6008Brasilia62150511MENSALIDADE63045464</code>
+        <button type="button" class="btn-mini" onclick="copiarPixAssinatura()">Copiar</button>
+      </div>
+      <div style="margin-top:16px;border-top:1px solid var(--line);padding-top:14px;text-align:left;">
+        <div style="font-size:13px;font-weight:700;margin-bottom:6px;">Já pagou? Liberação (só o Bruno)</div>
+        <p style="font-size:12px;color:var(--ash);margin:0 0 8px;">Depois de confirmar o Pix no banco, o Bruno digita a senha de liberação aqui e o acesso volta na hora por 30 dias.</p>
+        <div style="display:flex;gap:8px;">
+          <input id="assinaturaSenhaInput" type="password" placeholder="Senha de liberação" autocomplete="off" style="flex:1;padding:10px 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--surface-2);color:var(--text);font-size:14px;">
+          <button type="button" class="btn-primary" onclick="liberarAssinatura()" style="padding:10px 16px;">Liberar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ACESSO LIBERADO -->
+<div class="overlay" id="acessoLiberadoOverlay" onclick="if(event.target===this) fecharAcessoLiberado()">
+  <div class="sheet">
+    <div class="sheet-header">
+      <h2>Acesso liberado ✅</h2>
+      <button onclick="fecharAcessoLiberado()"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div class="sheet-body" style="padding:20px 18px;">
+      <p style="font-size:14px;line-height:1.6;margin:0 0 12px;">Pagamento confirmado. Seu acesso está liberado por <b>30 dias</b>. Guarde estas chaves e passos:</p>
+      <div style="font-size:13.5px;line-height:1.8;">
+        <div><b>1. Admin:</b> toque em <b>Admin</b> no topo e entre com a senha que o Bruno te passou. Troque a senha em Admin → Config.</div>
+        <div><b>2. Pix:</b> em Admin → Config, cadastre sua chave Pix e o nome do recebedor.</div>
+        <div><b>3. WhatsApp:</b> cadastre os 3 números — churrasqueiro, cozinha e caixa.</div>
+        <div><b>4. Equipe:</b> em Admin → Config → Equipe, cadastre garçons, cozinha e churrasqueiro. Eles criam a conta e você aprova.</div>
+        <div><b>5. Impressoras:</b> em Admin → Config, conecte as impressoras Bluetooth (uma por lugar).</div>
+        <div><b>6. Mesas:</b> use o botão <b>QR Code do cardápio</b> no topo ou imprima o QR de cada mesa para o cliente abrir o cardápio na mesa.</div>
+      </div>
+      <p style="font-size:12px;color:var(--ash);margin:14px 0 0;">Todo mês, 5 dias antes de vencer, aparece o aviso com o QR Code de R$ 199 para renovar.</p>
+    </div>
+    <div class="sheet-footer">
+      <button class="btn-primary" onclick="fecharAcessoLiberado()">Começar a usar</button>
     </div>
   </div>
 </div>
@@ -1067,6 +1132,22 @@ const CONFIG = {
   whatsappNumero: "5561994149698", // DDI+DDD+numero, edite aqui se mudar
   totalMesas: 50
 };
+
+// ==========================================
+// ASSINATURA — 2 meses grátis + R$ 199/mês (Pix)
+// ASSINATURA_ATIVA = false → sistema livre, sem bloqueio (uso do Bruno)
+// ASSINATURA_ATIVA = true  → cobra assinatura (cópia do cliente)
+// O Bruno libera o cliente com a senha de liberação, depois de confirmar
+// o Pix de R$ 199 no Neon dele. Não há confirmação automática: nenhum site
+// estático consegue saber que o Pix caiu sem o Bruno olhar o banco.
+// ==========================================
+const ASSINATURA_ATIVA = false;
+const ASSINATURA_VALOR = 199;
+const ASSINATURA_TRIAL_DIAS = 60;
+const ASSINATURA_AVISO_DIAS = 5;
+const ASSINATURA_MES_DIAS = 30;
+const PIX_COPIA_COLA_199 = "00020126360014br.gov.bcb.pix0114+55619985494085204000053039865406199.005802BR5905Bruno6008Brasilia62150511MENSALIDADE63045464";
+const PIX_QR_199_B64 = "iVBORw0KGgoAAAANSUhEUgAAAZAAAAGQAQMAAAC6caSPAAAABlBMVEX///8AAABVwtN+AAAACXBIWXMAAA7EAAAOxAGVKw4bAAAC30lEQVR4nO2cO5KkMAyGRU1AyBE4CkfrPhpH4QiEBFRrrZdtdrdm4pF/RR5aH9FfelkMEWxk29jtTV9c/p74vejfH3od5clWDlR+cruBpEJOFYF52gvO4rDLw7U4bBcZS/EESCZExHBNKphyKA6snhPzQaQ/sSmniApIVkQFE+w+W5QgmhkIkP9qrChqF4ezSutHWQL57UjNLzdZWiHPJq9DX/L5JiUB+eUIuxkiDueXx431bogbkFTIXyY5YpHnM/fIv45ABkVMY5JExEJjbK0o9ewST4DkQSS/rJccI4ks9SWuHDm05hRIIqQ8IKkuOHTSqguVENnbymGK2hJIHuRugqkNpno6Ep7Lx/QEZGxEG0+1m3RyRTbA9GxSR1j7Yj5AUiElnqzsPYjWEjHArFNrizlSXQDJhmgIiNpSztpZkFUXLb9Y6iEgoyPlrBrTwKLFZxWb9iCRX+TdrX8BkgJReayRX6wVJUs0NrekrszwyRWQLIjll+sRJcQuCw3dHFtqyxVIKqSNHOWgqyzG1uDgl1l8RosBZGREmxH57RV3nRpGNtHZERqLVrSVo0BSIBo91ssmV7b71OeX7raLCEg2pBtDic1eZEYHakXFEflFDUgeRKLE0UrNKZZb6gJkrMl1yQLIuIhHGD/E5Mp2n1Rj2pNKl7pYxgGSCpHqIjwpFiA1wqz9biTrXegNJBOyne4ZxYbZ5guQ3RXns3sFMjCi+aW1otS9hONzm64rAZIIkVNccmlgic9t3kQxtWbbkQCSDomthppWYgzlV5wxyXyWo0AyIM1scdo3qNmbU64rkRpJgAyPbK6gWIKKnrR2JdGTbqeNr4FkQupXNrXxpHq3Re1jq7YfBSQTEvmlfmWj+rnqWPublAQkDxIFJPkQsg0i1ggpQIA8kM0X3lxst+efml+AZEPUZ/J/2OKBxRPN886iXnECSYNwhAIdQ10RMGZ/vFN0qU0wQAZGYOPaH6uBaHB5zPaHAAAAAElFTkSuQmCC";
 
 // ==========================================
 // CARDÁPIO — edite nome/preço aqui, é só isso
@@ -1581,6 +1662,130 @@ let fbCargaInicial = false;
 let autoImprimir = true;
 
 function senhaAdmin(){ try { return localStorage.getItem('camisa11_admin_senha') || SENHA_PADRAO_ADMIN; } catch(e){ return SENHA_PADRAO_ADMIN; } }
+
+// ---------- ASSINATURA / LICENÇA ----------
+let licenca = { inicio: null, pagoAte: null, senha: '' };
+let licencaRef = null;
+let licencaOuvindo = false;
+function licencaRefGet(){
+  if (!initFirebase()) return null;
+  try { return firebase.database().ref('camisa11/licenca'); } catch(e){ return null; }
+}
+function carregarLicenca(){
+  if (!ASSINATURA_ATIVA || licencaOuvindo) return;
+  const ref = licencaRefGet();
+  if (!ref) return;
+  licencaRef = ref;
+  licencaOuvindo = true;
+  ref.on('value', snap => {
+    const v = snap.val() || {};
+    licenca = { inicio: v.inicio || licenca.inicio || null, pagoAte: v.pagoAte || null, senha: v.senha || '' };
+    try { localStorage.setItem('camisa11_licenca', JSON.stringify(licenca)); } catch(e){}
+    verificarAssinatura();
+    if (adminLogado) renderAssinaturaAdmin();
+  });
+}
+function salvarLicenca(){
+  const ref = licencaRef || licencaRefGet();
+  if (ref) { try { ref.set(licenca); } catch(e){} }
+  try { localStorage.setItem('camisa11_licenca', JSON.stringify(licenca)); } catch(e){}
+}
+function assinaturaVencimento(){
+  const inicio = licenca.inicio || Date.now();
+  const fimTrial = inicio + ASSINATURA_TRIAL_DIAS * 86400000;
+  if (licenca.pagoAte && licenca.pagoAte > fimTrial) return licenca.pagoAte;
+  return fimTrial;
+}
+function assinaturaStatus(){
+  if (!ASSINATURA_ATIVA) return 'livre';
+  if (!licenca.inicio) return 'ativo';
+  const agora = Date.now();
+  const venc = assinaturaVencimento();
+  if (agora >= venc) return 'bloqueado';
+  if (agora >= venc - ASSINATURA_AVISO_DIAS * 86400000) return 'aviso';
+  return 'ativo';
+}
+function verificarAssinatura(){
+  if (!ASSINATURA_ATIVA) return;
+  if (!licenca.inicio) {
+    try {
+      const salvo = JSON.parse(localStorage.getItem('camisa11_licenca') || 'null');
+      if (salvo && salvo.inicio) { licenca.inicio = salvo.inicio; licenca.pagoAte = salvo.pagoAte || null; licenca.senha = salvo.senha || licenca.senha; }
+    } catch(e){}
+    if (!licenca.inicio) { licenca.inicio = Date.now(); salvarLicenca(); }
+  }
+  const st = assinaturaStatus();
+  const ov = document.getElementById('assinaturaOverlay');
+  if (!ov) return;
+  const fecharBtn = document.getElementById('assinaturaFecharBtn');
+  const titulo = document.getElementById('assinaturaTitulo');
+  const aviso = document.getElementById('assinaturaAviso');
+  if (st === 'aviso' || st === 'bloqueado') {
+    ov.classList.add('show');
+    if (titulo) titulo.textContent = st === 'bloqueado' ? 'Assinatura vencida' : 'Sua assinatura vence em breve';
+    if (aviso) aviso.textContent = st === 'bloqueado' ? 'O acesso está bloqueado até a confirmação do pagamento de R$ ' + ASSINATURA_VALOR + ',00.' : 'Faltam poucos dias para vencer. Pague R$ ' + ASSINATURA_VALOR + ',00 para não bloquear.';
+    if (fecharBtn) fecharBtn.style.display = st === 'bloqueado' ? 'none' : '';
+  } else {
+    ov.classList.remove('show');
+  }
+}
+function fecharPromptAssinatura(){
+  if (assinaturaStatus() === 'bloqueado') return;
+  const ov = document.getElementById('assinaturaOverlay');
+  if (ov) ov.classList.remove('show');
+}
+async function copiarPixAssinatura(){
+  try { await navigator.clipboard.writeText(PIX_COPIA_COLA_199); showToast('Código Pix copiado! Cola no app do banco.'); }
+  catch(e){ showToast('Código Pix copiado na tela — copia o texto.'); }
+}
+function liberarAssinatura(){
+  const inp = document.getElementById('assinaturaSenhaInput');
+  const senha = (inp && inp.value) || '';
+  if (!licenca.senha) { showToast('Senha de liberação ainda não foi definida pelo Bruno.'); return; }
+  if (senha.trim() !== String(licenca.senha).trim()) { showToast('Senha incorreta. Só o Bruno libera o acesso.'); return; }
+  licenca.pagoAte = Date.now() + ASSINATURA_MES_DIAS * 86400000;
+  salvarLicenca();
+  if (inp) inp.value = '';
+  verificarAssinatura();
+  abrirAcessoLiberado();
+  showToast('Acesso liberado por 30 dias ✅');
+}
+function liberarAssinaturaAdmin(){
+  licenca.pagoAte = Date.now() + ASSINATURA_MES_DIAS * 86400000;
+  salvarLicenca();
+  verificarAssinatura();
+  renderAssinaturaAdmin();
+  showToast('Liberado por 30 dias ✅');
+}
+function salvarSenhaAssinatura(){
+  const v = ((document.getElementById('cfgAssinaturaSenha') || {}).value || '').trim();
+  licenca.senha = v;
+  salvarLicenca();
+  renderAssinaturaAdmin();
+  showToast(licenca.senha ? 'Senha de liberação salva.' : 'Senha de liberação removida.');
+}
+function renderAssinaturaAdmin(){
+  const box = document.getElementById('assinaturaAdminBox');
+  if (!box) return;
+  if (!ASSINATURA_ATIVA) { box.style.display = 'none'; return; }
+  box.style.display = '';
+  const fmt = ts => ts ? new Date(ts).toLocaleDateString('pt-BR') : '—';
+  const el = id => document.getElementById(id);
+  if (el('cfgAssinaturaSenha') && document.activeElement !== el('cfgAssinaturaSenha')) el('cfgAssinaturaSenha').value = licenca.senha || '';
+  if (el('assinaturaInfo')) el('assinaturaInfo').innerHTML =
+    'Início do teste grátis: <b>' + fmt(licenca.inicio) + '</b><br>' +
+    'Vencimento: <b>' + fmt(assinaturaVencimento()) + '</b><br>' +
+    'Pago até: <b>' + fmt(licenca.pagoAte) + '</b><br>' +
+    'Status: <b>' + assinaturaStatus() + '</b>';
+}
+function abrirAcessoLiberado(){
+  const ov = document.getElementById('acessoLiberadoOverlay');
+  if (ov) ov.classList.add('show');
+}
+function fecharAcessoLiberado(){
+  const ov = document.getElementById('acessoLiberadoOverlay');
+  if (ov) ov.classList.remove('show');
+}
 
 function initFirebase(){
   if (fbPronto) return true;
@@ -2921,7 +3126,7 @@ function mostrarAbaAdmin(aba){
   document.getElementById('adminFinanceiroWrap').style.display = aba === 'financeiro' ? 'block' : 'none';
   if (aba === 'mesas') renderMesasAdmin();
   if (aba === 'cardapio') renderConfigCardapio();
-  if (aba === 'config') { renderConfigLoja(); renderEquipeAdmin(); }
+  if (aba === 'config') { renderConfigLoja(); renderEquipeAdmin(); renderAssinaturaAdmin(); }
   if (aba === 'financeiro') renderFinanceiro();
 }
 
@@ -4088,6 +4293,9 @@ lerParametrosUrl();
 carregarCardapioFirebase();
 carregarConfigLoja();
 carregarEquipe();
+try { const _lic = JSON.parse(localStorage.getItem('camisa11_licenca') || 'null'); if (_lic) licenca = { inicio: _lic.inicio || null, pagoAte: _lic.pagoAte || null, senha: _lic.senha || '' }; } catch(e){}
+carregarLicenca();
+verificarAssinatura();
 renderTabs();
 renderMenu();
 atualizarFab();
