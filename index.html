@@ -472,6 +472,21 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
 .cfg-row input[type="number"]{max-width:110px;flex:0 0 110px;}
 .cfg-foto-prev{width:44px;height:44px;border-radius:10px;object-fit:cover;flex-shrink:0;background:var(--surface-2);display:flex;align-items:center;justify-content:center;color:var(--ember);}
 
+
+/* ---------- ROTEAMENTO: ALERTAS + CONFIG ---------- */
+@keyframes pisca-verde{0%,100%{box-shadow:0 0 0 0 rgba(37,211,102,0);}50%{box-shadow:0 0 0 6px rgba(37,211,102,.35);}}
+@keyframes pisca-vermelho{0%,100%{box-shadow:0 0 0 0 rgba(255,70,70,0);}50%{box-shadow:0 0 0 6px rgba(255,70,70,.4);}}
+.pisca-verde{animation:pisca-verde 1s ease-in-out infinite;}
+.pisca-vermelho{animation:pisca-vermelho 1s ease-in-out infinite;}
+.alerta-novo-pedido{width:100%;padding:14px;border:none;border-radius:14px;background:linear-gradient(135deg,#25d366,#128c7e);color:#fff;font-family:'Inter';font-size:15px;font-weight:800;cursor:pointer;margin-bottom:12px;}
+.mesa-card.conta-pedida{border-color:#ff5252;animation:pisca-vermelho 1.2s ease-in-out infinite;}
+.admin-tab.pisca-vermelho{border-color:#ff5252;color:#ff8a8a;}
+.pix-box{background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:12px;}
+.cfg-print-row{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;}
+.cfg-print-row .cfg-print-nome{font-size:13.5px;font-weight:700;}
+.cfg-print-row .cfg-print-status{font-size:11.5px;color:var(--ash);margin-top:2px;}
+.rota-label{font-size:11.5px;color:var(--ash);font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin:14px 0 6px;}
+
 </style>
 </head>
 <body>
@@ -585,6 +600,21 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
         <label>Observações (opcional)</label>
         <textarea id="obsPedido" placeholder="Ex: sem cebola, ponto da carne, troco para..."></textarea>
       </div>
+      <div class="field" id="campoPix" style="display:none;">
+        <label>Pagamento via Pix</label>
+        <div class="pix-box">
+          <div style="font-size:13px;color:var(--ash);">Pague com Pix antes ou junto com o pedido:</div>
+          <div style="display:flex;gap:8px;align-items:center;margin-top:6px;">
+            <b id="pixChaveCliente" style="font-size:13.5px;word-break:break-all;flex:1;"></b>
+            <button type="button" class="btn-mini" onclick="copiarChavePix()">Copiar</button>
+          </div>
+          <div id="pixNomeCliente" style="font-size:12px;color:var(--ash);margin-top:4px;"></div>
+        </div>
+        <div class="tipo-grid" style="margin-top:8px;">
+          <div class="tipo-btn active" data-pag="local"><i class="fa-solid fa-money-bill-wave"></i>Pagar no local</div>
+          <div class="tipo-btn" data-pag="pix"><i class="fa-solid fa-qrcode"></i>Pix</div>
+        </div>
+      </div>
     </div>
     <div class="sheet-footer">
       <div class="total-row">
@@ -624,6 +654,7 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
     <button class="admin-btn" onclick="sairAdmin()"><i class="fa-solid fa-xmark"></i> Sair</button>
   </div>
   <div class="admin-body">
+    <button id="alertaNovoPedido" class="alerta-novo-pedido pisca-verde" style="display:none;" onclick="verNovoPedido()">🔔 Novo pedido! Toque para ver</button>
     <div class="admin-stats">
       <div class="stat-box"><b id="statNovos">0</b><span>novos</span></div>
       <div class="stat-box"><b id="statHoje">0</b><span>pedidos hoje</span></div>
@@ -636,6 +667,7 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
       <button class="admin-tab active" data-aba="pedidos" onclick="mostrarAbaAdmin('pedidos')">Pedidos</button>
       <button class="admin-tab" data-aba="mesas" onclick="mostrarAbaAdmin('mesas')">Mesas</button>
       <button class="admin-tab" data-aba="cardapio" onclick="mostrarAbaAdmin('cardapio')">Cardápio</button>
+      <button class="admin-tab" data-aba="config" onclick="mostrarAbaAdmin('config')">Config</button>
     </div>
     <div id="adminPedidosWrap">
     <div class="admin-filters" id="adminFilters">
@@ -660,6 +692,35 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
         <button class="btn-mini" onclick="restaurarCardapioPadrao()" style="width:100%;">Restaurar cardápio original</button>
       </div>
     </div>
+    <div id="adminConfigWrap" style="display:none;">
+      <div style="margin-bottom:12px;">
+        <button class="btn-primary" onclick="salvarConfigLoja()"><i class="fa-solid fa-cloud-arrow-up"></i> Salvar configurações</button>
+      </div>
+      <div class="field">
+        <label>Chave Pix (para o cliente pagar)</label>
+        <input id="cfgPixChave" type="text" placeholder="Ex: 61999999999, email ou CNPJ" autocomplete="off">
+      </div>
+      <div class="field">
+        <label>Nome do recebedor do Pix</label>
+        <input id="cfgPixNome" type="text" placeholder="Ex: Bruno — Camisa 11" autocomplete="off">
+      </div>
+      <div class="field">
+        <label>WhatsApp do churrasqueiro (só espetinhos)</label>
+        <input id="cfgWaChurrasqueiro" type="tel" placeholder="Ex: 61999999999" autocomplete="off">
+      </div>
+      <div class="field">
+        <label>WhatsApp da cozinha (só marmitas)</label>
+        <input id="cfgWaCozinha" type="tel" placeholder="Ex: 61999999999" autocomplete="off">
+      </div>
+      <div class="field">
+        <label>WhatsApp do caixa (comanda completa)</label>
+        <input id="cfgWaCaixa" type="tel" placeholder="Ex: 61999999999" autocomplete="off">
+      </div>
+      <div class="rota-label">Impressoras Bluetooth — uma para cada lugar</div>
+      <div id="cfgImpressoras"></div>
+      <p style="color:var(--ash);font-size:12px;line-height:1.5;">Cada impressora imprime só a parte dela: a do churrasqueiro só os espetinhos, a da cozinha só as marmitas (com as observações), e a do caixa a comanda completa. Conecte as 3 no mesmo celular do admin. Se uma não estiver conectada, aquela parte só não imprime — o pedido continua aparecendo no painel.</p>
+    </div>
+
 
     <div style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px;">
       <div class="field">
@@ -1141,6 +1202,7 @@ async function enviarPedido(){
   if (obs) { linhas.push(``); linhas.push(`📝 *Obs:* ${obs}`); }
   linhas.push(``);
   linhas.push(`💰 *TOTAL: ${formatMoney(totalCarrinho())}*`);
+  linhas.push(`💳 Pagamento: ${pagamentoEscolhido === 'pix' ? 'Pix' : 'no local'}`);
 
   const msg = linhas.join('\n');
   const pedido = {
@@ -1149,9 +1211,10 @@ async function enviarPedido(){
     mesa: tipoPedido === 'mesa' ? document.getElementById('numeroMesa').value : null,
     endereco: tipoPedido === 'entrega' ? document.getElementById('enderecoEntrega').value.trim() : null,
     obs: obs,
-    itens: cart.map(i => ({ nome: i.nome, preco: i.preco, qtd: i.qtd })),
+    itens: cart.map(i => { const c = CARDAPIO.find(x => x.id === i.baseId); return { nome: i.nome, preco: i.preco, qtd: i.qtd, cat: c ? c.categoria : '' }; }),
     total: totalCarrinho(), totalItens: totalItens(),
     data: dataStr, hora: horaStr, ts: Date.now(),
+    pagamento: pagamentoEscolhido,
     status: 'novo', origem: modoAdmin ? 'admin' : 'cliente'
   };
   salvarPedidoFirebase(pedido);
@@ -1171,6 +1234,8 @@ async function enviarPedido(){
   document.getElementById('obsPedido').value = '';
   document.getElementById('enderecoEntrega').value = '';
   document.querySelectorAll('.tipo-btn').forEach(b => b.classList.remove('active'));
+  pagamentoEscolhido = 'local';
+  document.querySelectorAll('[data-pag]').forEach(x => x.classList.toggle('active', x.dataset.pag === 'local'));
   if (modoAdmin) {
     modoAdmin = false;
     document.getElementById('adminBanner').classList.remove('show');
@@ -1253,7 +1318,8 @@ function iniciarEscutaAdmin(){
     pedidosAdmin.sort((a,b) => (b.ts || 0) - (a.ts || 0));
     if (fbCargaInicial && p.status === 'novo' && p.origem === 'cliente') {
       beepNovoPedido();
-      if (autoImprimir) imprimirPedido(p, true);
+      mostrarAlertaNovoPedido(p._key);
+      if (autoImprimir) imprimirTodasRotas(p);
     }
     renderAdmin();
   });
@@ -1289,7 +1355,7 @@ function renderAdmin(){
   lista.innerHTML = visiveis.map(p => {
     const itensHtml = (p.itens || []).map(i => '<div>' + i.qtd + 'x ' + escapeHtml(i.nome) + ' — ' + formatMoney(i.preco * i.qtd) + '</div>').join('');
     const tipoTxt = p.tipo === 'mesa' ? '🪑 Mesa ' + (p.mesa || '') : p.tipo === 'entrega' ? '🛵 Entrega' : '📦 Retirada';
-    return '<div class="pedido-card ' + (p.status === 'novo' ? 'novo' : '') + '">' +
+    return '<div class="pedido-card ' + (p.status === 'novo' ? 'novo' : '') + '" data-key="' + p._key + '">' +
       '<div class="pedido-head"><div><div class="pedido-num">Pedido #' + (p.num || '') + ' · ' + tipoTxt + '</div>' +
       '<div class="pedido-hora">' + escapeHtml(p.nome || '') + ' · ' + (p.hora || '') + ' ' + (p.data || '') + (p.origem === 'admin' ? ' · feito no balcão' : '') + '</div></div>' +
       '<span class="status-badge status-' + p.status + '">' + statusLabel(p.status) + '</span></div>' +
@@ -1302,7 +1368,14 @@ function renderAdmin(){
       (p.status === 'preparo' ? '<button class="btn-mini primary" onclick="mudarStatusPedido(\'' + p._key + '\',\'pronto\')">Pronto</button>' : '') +
       (p.status === 'pronto' ? '<button class="btn-mini green" onclick="mudarStatusPedido(\'' + p._key + '\',\'entregue\')">Entregue</button>' : '') +
       '<button class="btn-mini" onclick="imprimirPedidoPorChave(\'' + p._key + '\')">🖨️ Imprimir</button>' +
+      (dividirPedido(p).espetos.length ? '<button class="btn-mini" onclick="imprimirRotaPorChave(\'' + p._key + '\',\'churrasqueiro\')">🖨️ Grill</button>' : '') +
+      (dividirPedido(p).marmitas.length ? '<button class="btn-mini" onclick="imprimirRotaPorChave(\'' + p._key + '\',\'cozinha\')">🖨️ Cozinha</button>' : '') +
       ((p.status !== 'cancelado' && p.status !== 'entregue') ? '<button class="btn-mini" onclick="mudarStatusPedido(\'' + p._key + '\',\'cancelado\')">Cancelar</button>' : '') +
+      '</div>' +
+      '<div class="pedido-acoes"><span style="font-size:11.5px;color:var(--ash);align-self:center;">WhatsApp:</span>' +
+      (dividirPedido(p).espetos.length ? '<button class="btn-mini" onclick="enviarRotaWhats(\'' + p._key + '\',\'churrasqueiro\')">🥩 Churrasq.</button>' : '') +
+      (dividirPedido(p).marmitas.length ? '<button class="btn-mini" onclick="enviarRotaWhats(\'' + p._key + '\',\'cozinha\')">🍲 Cozinha</button>' : '') +
+      '<button class="btn-mini" onclick="enviarRotaWhats(\'' + p._key + '\',\'caixa\')">💰 Caixa</button>' +
       '</div></div>';
   }).join('');
 }
@@ -1327,6 +1400,7 @@ function entrarAdmin(){
   iniciarEscutaAdmin();
   iniciarEscutaMesas();
   renderAdmin();
+  reconectarImpressorasSalvas();
 }
 function sairAdmin(){
   adminLogado = false;
@@ -1394,7 +1468,7 @@ function atualizarPrinterUI(){
 async function establishPrinterLink(device, attempts){
   attempts = attempts || 3;
   let lastErr;
-  device.addEventListener('gattserverdisconnected', () => { printerCharacteristic = null; atualizarPrinterUI(); });
+  device.addEventListener('gattserverdisconnected', () => { printerCharacteristic = null; impressoras.caixa.char = null; atualizarPrinterUI(); });
   for (let i = 0; i < attempts; i++) {
     try {
       if (device.gatt.connected) { printerResetting = true; try { device.gatt.disconnect(); } catch(e){} await sleep(500); printerResetting = false; }
@@ -1404,6 +1478,9 @@ async function establishPrinterLink(device, attempts){
       const characteristic = await service.getCharacteristic(PRINTER_CHAR_UUID);
       printerDevice = device;
       printerCharacteristic = characteristic;
+      impressoras.caixa.device = device;
+      impressoras.caixa.char = characteristic;
+      impressoras.caixa.nome = device.name || 'Impressora';
       atualizarPrinterUI();
       return true;
     } catch(err){ printerResetting = false; lastErr = err; if (i < attempts - 1) await sleep(700 * (i + 1)); }
@@ -1674,8 +1751,10 @@ function mostrarAbaAdmin(aba){
   document.getElementById('adminPedidosWrap').style.display = aba === 'pedidos' ? 'block' : 'none';
   document.getElementById('adminMesasWrap').style.display = aba === 'mesas' ? 'block' : 'none';
   document.getElementById('adminCardapioWrap').style.display = aba === 'cardapio' ? 'block' : 'none';
+  document.getElementById('adminConfigWrap').style.display = aba === 'config' ? 'block' : 'none';
   if (aba === 'mesas') renderMesasAdmin();
   if (aba === 'cardapio') renderConfigCardapio();
+  if (aba === 'config') renderConfigLoja();
 }
 
 function renderMesasAdmin(){
@@ -1691,7 +1770,7 @@ function renderMesasAdmin(){
   const lista = Object.keys(numeros).sort((a,b) => Number(a) - Number(b));
   const contasPendentes = lista.filter(n => mesasState[n] && mesasState[n].contaPedida).length;
   const tabMesas = document.querySelector('[data-aba="mesas"]');
-  if (tabMesas) tabMesas.textContent = contasPendentes > 0 ? 'Mesas (' + contasPendentes + ' conta!)' : 'Mesas';
+  if (tabMesas) { tabMesas.textContent = contasPendentes > 0 ? 'Mesas (' + contasPendentes + ' conta!)' : 'Mesas'; tabMesas.classList.toggle('pisca-vermelho', contasPendentes > 0); }
   if (!lista.length) {
     wrap.innerHTML = '<div class="admin-empty">Nenhuma mesa aberta hoje.</div>';
     return;
@@ -1720,6 +1799,7 @@ function renderMesasAdmin(){
       (mesa.senha ? '<div class="pedido-obs">🔒 Senha da mesa: <b>' + escapeHtml(mesa.senha) + '</b> (só você vê)</div>' : '<div class="pedido-obs">Sem senha nesta mesa</div>') +
       '<div class="pedido-acoes">' +
       (mesa.senha ? '<button class="btn-mini" onclick="limparSenhaMesa(\'' + n + '\')">Limpar senha</button>' : '') +
+      (contaPedida ? '<button class="btn-mini green" onclick="marcarContaAtendida(\'' + n + '\')">Conta atendida</button>' : '') +
       '<button class="btn-mini primary" onclick="fecharMesa(\'' + n + '\')">Fechar mesa</button>' +
       '</div></div>';
   }).join('');
@@ -1938,6 +2018,319 @@ function restaurarCardapioPadrao(){
 
 
 // ==========================================
+// ROTEAMENTO DE PEDIDOS — 3 WhatsApp, 3 impressoras,
+// Pix, alerta de novo pedido e de conta pedida.
+// ==========================================
+
+// ---------- CONFIG DA LOJA (Pix + 3 WhatsApp) ----------
+let configLoja = { pixChave: '', pixNome: '', waChurrasqueiro: '', waCozinha: '', waCaixa: '' };
+let fbConfigRef = null;
+try { const salvo = JSON.parse(localStorage.getItem('camisa11_config') || 'null'); if (salvo) configLoja = { ...configLoja, ...salvo }; } catch(e){}
+function getConfigRef(){
+  if (fbConfigRef) return fbConfigRef;
+  if (!initFirebase()) return null;
+  fbConfigRef = firebase.database().ref('camisa11/config');
+  return fbConfigRef;
+}
+function carregarConfigLoja(){
+  const ref = getConfigRef();
+  if (!ref) { atualizarPixCheckout(); return; }
+  ref.on('value', snap => {
+    const v = snap.val();
+    if (v && typeof v === 'object') {
+      configLoja = { ...configLoja, ...v };
+      try { localStorage.setItem('camisa11_config', JSON.stringify(configLoja)); } catch(e){}
+    }
+    atualizarPixCheckout();
+    if (adminLogado && abaAdmin === 'config') renderConfigLoja();
+  });
+}
+function renderConfigLoja(){
+  const g = id => document.getElementById(id);
+  if (!g('cfgPixChave')) return;
+  g('cfgPixChave').value = configLoja.pixChave || '';
+  g('cfgPixNome').value = configLoja.pixNome || '';
+  g('cfgWaChurrasqueiro').value = configLoja.waChurrasqueiro || '';
+  g('cfgWaCozinha').value = configLoja.waCozinha || '';
+  g('cfgWaCaixa').value = configLoja.waCaixa || '';
+  renderImpressorasConfig();
+}
+async function salvarConfigLoja(){
+  const g = id => (document.getElementById(id).value || '').trim();
+  configLoja = { pixChave: g('cfgPixChave'), pixNome: g('cfgPixNome'), waChurrasqueiro: g('cfgWaChurrasqueiro'), waCozinha: g('cfgWaCozinha'), waCaixa: g('cfgWaCaixa') };
+  try { localStorage.setItem('camisa11_config', JSON.stringify(configLoja)); } catch(e){}
+  const ref = getConfigRef();
+  if (!ref) { showToast('Sem conexão — salvo só neste aparelho'); atualizarPixCheckout(); return; }
+  try { await ref.set(configLoja); atualizarPixCheckout(); showToast('Configurações salvas! 👍'); }
+  catch(e){ showToast('Não consegui salvar na nuvem. Tenta de novo.'); }
+}
+
+// ---------- PIX NO CHECKOUT ----------
+let pagamentoEscolhido = 'local';
+function atualizarPixCheckout(){
+  const box = document.getElementById('campoPix');
+  if (!box) return;
+  if (configLoja.pixChave) {
+    box.style.display = '';
+    document.getElementById('pixChaveCliente').textContent = configLoja.pixChave;
+    document.getElementById('pixNomeCliente').textContent = configLoja.pixNome ? 'Recebedor: ' + configLoja.pixNome : '';
+  } else box.style.display = 'none';
+}
+async function copiarChavePix(){
+  const chave = configLoja.pixChave || '';
+  try { await navigator.clipboard.writeText(chave); showToast('Chave Pix copiada!'); }
+  catch(e){ showToast('Chave: ' + chave); }
+}
+document.querySelectorAll('[data-pag]').forEach(b => b.addEventListener('click', () => {
+  pagamentoEscolhido = b.dataset.pag;
+  document.querySelectorAll('[data-pag]').forEach(x => x.classList.toggle('active', x === b));
+}));
+
+// ---------- DIVIDIR O PEDIDO ----------
+function categoriaDoItemPedido(i){
+  if (i.cat) return i.cat;
+  const nomeBase = String(i.nome || '').replace(/\s*\(espetinho:.*\)\s*$/, '').trim().toLowerCase();
+  const achado = CARDAPIO.find(c => c.nome.toLowerCase() === nomeBase) || CARDAPIO.find(c => c.nome.toLowerCase() === String(i.nome || '').toLowerCase());
+  return achado ? achado.categoria : '';
+}
+function dividirPedido(p){
+  const espetos = [], marmitas = [], outros = [];
+  (p.itens || []).forEach(i => {
+    const cat = categoriaDoItemPedido(i);
+    if (cat === 'tradicionais' || cat === 'especiais') espetos.push(i);
+    else if (cat === 'jantinhas') marmitas.push(i);
+    else outros.push(i);
+  });
+  return { espetos, marmitas, outros };
+}
+
+// ---------- WHATSAPP POR DESTINO ----------
+function textoRotaWhats(p, destino){
+  const rotulo = destino === 'churrasqueiro' ? 'CHURRASQUEIRO — ESPETINHOS' : destino === 'cozinha' ? 'COZINHA — MARMITAS' : 'CAIXA — COMANDA COMPLETA';
+  const L = [];
+  L.push('🔥 *CAMISA 11 — ' + rotulo + '*');
+  L.push('Pedido #' + (p.num || '') + ' · ' + (p.tipo === 'mesa' ? 'Mesa ' + (p.mesa || '') : p.tipo === 'entrega' ? 'Entrega' : 'Retirada') + ' · ' + (p.nome || ''));
+  L.push('');
+  const partes = dividirPedido(p);
+  const itens = destino === 'churrasqueiro' ? partes.espetos : destino === 'cozinha' ? partes.marmitas : (p.itens || []);
+  itens.forEach(i => { L.push('▪️ ' + i.qtd + 'x ' + i.nome); });
+  if (destino !== 'caixa' && p.obs) { L.push(''); L.push('📝 *Obs:* ' + p.obs); }
+  if (destino === 'caixa') {
+    L.push('');
+    L.push('💰 *TOTAL: ' + formatMoney(p.total || 0) + '*');
+    if (p.pagamento) L.push('💳 Pagamento: ' + (p.pagamento === 'pix' ? 'Pix' : 'no local'));
+    if (p.obs) L.push('📝 Obs: ' + p.obs);
+    if (p.endereco) L.push('📍 ' + p.endereco);
+  }
+  return L.join('\n');
+}
+function enviarRotaWhats(key, destino){
+  const p = pedidosAdmin.find(x => x._key === key);
+  if (!p) return;
+  const num = destino === 'churrasqueiro' ? configLoja.waChurrasqueiro : destino === 'cozinha' ? configLoja.waCozinha : configLoja.waCaixa;
+  const limpo = String(num || '').replace(/[^0-9]/g, '');
+  if (!limpo) { showToast('Cadastra o WhatsApp na aba Config do admin'); mostrarAbaAdmin('config'); return; }
+  window.open('https://wa.me/' + limpo + '?text=' + encodeURIComponent(textoRotaWhats(p, destino)), '_blank');
+}
+
+// ---------- 3 IMPRESSORAS BLUETOOTH ----------
+const DESTINOS_IMPRESSORA = [
+  { id: 'churrasqueiro', nome: 'Churrasqueiro', desc: 'só os espetinhos' },
+  { id: 'cozinha', nome: 'Cozinha', desc: 'só as marmitas' },
+  { id: 'caixa', nome: 'Caixa', desc: 'comanda completa' }
+];
+const impressoras = { churrasqueiro: { device: null, char: null, nome: '' }, cozinha: { device: null, char: null, nome: '' }, caixa: { device: null, char: null, nome: '' } };
+try { const salvas = JSON.parse(localStorage.getItem('camisa11_impressoras') || 'null'); if (salvas) Object.keys(salvas).forEach(k => { if (impressoras[k]) impressoras[k].nome = salvas[k]; }); } catch(e){}
+function salvarNomesImpressoras(){
+  try { const n = {}; Object.keys(impressoras).forEach(k => { if (impressoras[k].nome) n[k] = impressoras[k].nome; }); localStorage.setItem('camisa11_impressoras', JSON.stringify(n)); } catch(e){}
+}
+function impressoraViva(destino){
+  const s = impressoras[destino];
+  return !!(s && s.device && s.char && s.device.gatt && s.device.gatt.connected);
+}
+async function estabelecerLinkImpressora(device, attempts, destino){
+  attempts = attempts || 3;
+  let lastErr;
+  device.addEventListener('gattserverdisconnected', () => {
+    if (impressoras[destino]) impressoras[destino].char = null;
+    if (destino === 'caixa') printerCharacteristic = null;
+    atualizarPrinterUI(); renderImpressorasConfig();
+  });
+  for (let i = 0; i < attempts; i++) {
+    try {
+      if (device.gatt.connected) { try { device.gatt.disconnect(); } catch(e){} await sleep(500); }
+      const server = await device.gatt.connect();
+      await sleep(250);
+      const service = await server.getPrimaryService(PRINTER_SERVICE_UUID);
+      const characteristic = await service.getCharacteristic(PRINTER_CHAR_UUID);
+      impressoras[destino].device = device;
+      impressoras[destino].char = characteristic;
+      impressoras[destino].nome = device.name || 'Impressora';
+      salvarNomesImpressoras();
+      if (destino === 'caixa') { printerDevice = device; printerCharacteristic = characteristic; }
+      atualizarPrinterUI(); renderImpressorasConfig();
+      return true;
+    } catch(err){ lastErr = err; if (i < attempts - 1) await sleep(700 * (i + 1)); }
+  }
+  throw lastErr;
+}
+async function conectarImpressoraRota(destino){
+  if (!navigator.bluetooth) { showToast('Bluetooth não suportado neste navegador'); return; }
+  const slot = impressoras[destino];
+  if (impressoraViva(destino)) { showToast('🖨️ Já conectada'); return; }
+  if (slot.device) {
+    showToast('Reconectando impressora...');
+    try { await estabelecerLinkImpressora(slot.device, 2, destino); showToast('🖨️ Impressora conectada!'); }
+    catch(e){ slot.char = null; showToast('Não conectou. Ligue a impressora e toque de novo.'); }
+    return;
+  }
+  showToast('Buscando impressora via Bluetooth...');
+  try {
+    const device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [PRINTER_SERVICE_UUID] }, { namePrefix: 'MPT' }, { namePrefix: 'Printer' }, { namePrefix: 'BT' }],
+      optionalServices: [PRINTER_SERVICE_UUID, 'device_information']
+    });
+    await estabelecerLinkImpressora(device, 3, destino);
+    showToast('🖨️ Impressora conectada!');
+  } catch(err){ showToast('Falha ao conectar. Ligue a impressora e tente de novo.'); }
+}
+async function desconectarImpressoraRota(destino){
+  const slot = impressoras[destino];
+  try { if (slot.device && slot.device.gatt.connected) slot.device.gatt.disconnect(); } catch(e){}
+  slot.device = null; slot.char = null; slot.nome = '';
+  salvarNomesImpressoras();
+  if (destino === 'caixa') { printerDevice = null; printerCharacteristic = null; }
+  atualizarPrinterUI(); renderImpressorasConfig();
+  showToast('Impressora desconectada');
+}
+async function enviarParaImpressoraRota(texto, destino){
+  const slot = impressoras[destino];
+  const bytes = new TextEncoder().encode(texto);
+  for (let i = 0; i < bytes.length; i += 20) {
+    const part = bytes.slice(i, i + 20);
+    const props = slot.char.properties || {};
+    if (!props.write && props.writeWithoutResponse) await slot.char.writeValueWithoutResponse(part);
+    else if (slot.char.writeValueWithResponse) await slot.char.writeValueWithResponse(part);
+    else await slot.char.writeValue(part);
+    await sleep(15);
+  }
+}
+async function garantirImpressoraRota(destino){
+  if (impressoraViva(destino)) return true;
+  const slot = impressoras[destino];
+  if (slot.device) {
+    try { await estabelecerLinkImpressora(slot.device, 2, destino); return impressoraViva(destino); } catch(e){ return false; }
+  }
+  return false;
+}
+function textoComandaRota(p, destino){
+  const L = 32;
+  const linha = '-'.repeat(L);
+  const centro = t => { t = semAcento(t); const pad = Math.max(0, Math.floor((L - t.length) / 2)); return ' '.repeat(pad) + t; };
+  const rotulo = destino === 'churrasqueiro' ? 'CHURRASQUEIRO' : destino === 'cozinha' ? 'COZINHA' : 'CAIXA';
+  let t = '\x1B\x40';
+  t += '\x1B\x61\x01' + '\x1B\x45\x01' + centro('CAMISA 11') + '\n' + centro(rotulo) + '\n' + '\x1B\x45\x00' + '\x1B\x61\x00';
+  t += centro('PEDIDO #' + (p.num || '')) + '\n';
+  t += centro(p.tipo === 'mesa' ? 'MESA ' + (p.mesa || '') : p.tipo === 'entrega' ? 'ENTREGA' : 'RETIRADA') + '\n';
+  if (p.nome) t += centro('Cliente: ' + semAcento(p.nome)) + '\n';
+  t += linha + '\n';
+  const partes = dividirPedido(p);
+  const itens = destino === 'churrasqueiro' ? partes.espetos : destino === 'cozinha' ? partes.marmitas : (p.itens || []);
+  itens.forEach(i => {
+    t += i.qtd + 'x ' + semAcento(i.nome).toUpperCase() + '\n';
+    if (destino === 'caixa') t += '   ' + formatMoney(i.preco) + ' un.  ' + formatMoney(i.preco * i.qtd) + '\n';
+  });
+  if (p.obs) t += linha + '\n' + '\x1B\x45\x01' + 'OBS: ' + semAcento(p.obs).toUpperCase() + '\n' + '\x1B\x45\x00';
+  if (destino === 'caixa') {
+    t += linha + '\n';
+    t += '\x1B\x45\x01' + 'TOTAL: ' + formatMoney(p.total || 0) + '\n' + '\x1B\x45\x00';
+    if (p.pagamento) t += 'Pagto: ' + (p.pagamento === 'pix' ? 'PIX' : 'NO LOCAL') + '\n';
+    if (p.endereco) t += 'End: ' + semAcento(p.endereco) + '\n';
+  }
+  t += (p.data || '') + ' ' + (p.hora || '') + '\n';
+  t += '\n\n\n' + '\x1D\x56\x00';
+  return t;
+}
+async function imprimirRota(p, destino, automatico){
+  if (!(await garantirImpressoraRota(destino))) return false;
+  try {
+    await enviarParaImpressoraRota(textoComandaRota(p, destino), destino);
+    if (!automatico) showToast('🖨️ Impresso!');
+    return true;
+  } catch(e){ if (!automatico) showToast('Falha ao imprimir. Confira a impressora.'); return false; }
+}
+function imprimirRotaPorChave(key, destino){
+  const p = pedidosAdmin.find(x => x._key === key);
+  if (p) imprimirRota(p, destino, false);
+}
+async function imprimirTodasRotas(p){
+  const partes = dividirPedido(p);
+  if (partes.espetos.length) imprimirRota(p, 'churrasqueiro', true);
+  if (partes.marmitas.length) imprimirRota(p, 'cozinha', true);
+  imprimirRota(p, 'caixa', true);
+}
+async function testarImpressoraRota(destino){
+  if (!(await garantirImpressoraRota(destino))) { showToast('Conecte a impressora primeiro!'); return; }
+  const rotulo = DESTINOS_IMPRESSORA.find(d => d.id === destino).nome;
+  const t = '\x1B\x40' + '\x1B\x61\x01' + '\x1B\x45\x01' + 'TESTE - ' + semAcento(rotulo).toUpperCase() + '\n' + '\x1B\x45\x00' + '\x1B\x61\x00' + '\n\n\n' + '\x1D\x56\x00';
+  try { await enviarParaImpressoraRota(t, destino); showToast('Teste enviado!'); } catch(e){ showToast('Falha ao imprimir o teste.'); }
+}
+function renderImpressorasConfig(){
+  const wrap = document.getElementById('cfgImpressoras');
+  if (!wrap) return;
+  wrap.innerHTML = DESTINOS_IMPRESSORA.map(d => {
+    const viva = impressoraViva(d.id);
+    const s = impressoras[d.id];
+    return '<div class="cfg-print-row">' +
+      '<div style="flex:1;min-width:0;"><div class="cfg-print-nome">🖨️ ' + d.nome + ' <span style="color:var(--ash);font-weight:400;">(' + d.desc + ')</span></div>' +
+      '<div class="cfg-print-status">' + (viva ? 'Conectada: ' + escapeHtml(s.nome || '') : (s.nome ? 'Pareada: ' + escapeHtml(s.nome) + ' — toque em Conectar' : 'Não conectada')) + '</div></div>' +
+      (viva ? '<button class="btn-mini" onclick="testarImpressoraRota(\'' + d.id + '\')">Testar</button><button class="btn-mini" onclick="desconectarImpressoraRota(\'' + d.id + '\')">Sair</button>'
+            : '<button class="btn-mini primary" onclick="conectarImpressoraRota(\'' + d.id + '\')">Conectar</button>') +
+      '</div>';
+  }).join('');
+}
+async function reconectarImpressorasSalvas(){
+  if (!navigator.bluetooth || !navigator.bluetooth.getDevices) return;
+  try {
+    const devices = await navigator.bluetooth.getDevices();
+    for (const dev of devices) {
+      const salvo = Object.keys(impressoras).find(k => impressoras[k].nome === dev.name && !impressoras[k].device);
+      if (salvo) { impressoras[salvo].device = dev; try { await estabelecerLinkImpressora(dev, 2, salvo); } catch(e){} }
+    }
+    renderImpressorasConfig();
+  } catch(e){}
+}
+
+// ---------- ALERTAS PISCANDO ----------
+let ultimoPedidoAlertaKey = null;
+function mostrarAlertaNovoPedido(key){
+  ultimoPedidoAlertaKey = key;
+  const b = document.getElementById('alertaNovoPedido');
+  if (!b) return;
+  b.style.display = '';
+  b.classList.add('pisca-verde');
+}
+function verNovoPedido(){
+  const b = document.getElementById('alertaNovoPedido');
+  if (b) { b.style.display = 'none'; b.classList.remove('pisca-verde'); }
+  mostrarAbaAdmin('pedidos');
+  if (ultimoPedidoAlertaKey) {
+    setTimeout(() => {
+      const el = document.querySelector('[data-key="' + ultimoPedidoAlertaKey + '"]');
+      if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.style.boxShadow = '0 0 0 2px var(--ember)'; setTimeout(() => { el.style.boxShadow = ''; }, 2500); }
+    }, 150);
+  }
+}
+async function marcarContaAtendida(n){
+  const ref = getMesasRef();
+  if (!ref) return;
+  try { await ref.child(n).update({ contaPedida: false, contaPedidaPor: null, contaPedidaEm: null }); showToast('Conta da Mesa ' + n + ' atendida 👍'); } catch(e){ showToast('Não consegui marcar. Tenta de novo.'); }
+}
+
+atualizarPixCheckout();
+
+
+// ==========================================
 // INIT
 // ==========================================
 document.getElementById('cartFab').addEventListener('click', abrirCart);
@@ -1956,6 +2349,7 @@ document.getElementById('searchInput').addEventListener('input', e => { termoBus
 popularMesas();
 lerParametrosUrl();
 carregarCardapioFirebase();
+carregarConfigLoja();
 renderTabs();
 renderMenu();
 atualizarFab();
