@@ -704,9 +704,11 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
       <button class="admin-tab active" data-aba="pedidos" onclick="mostrarAbaAdmin('pedidos')">Pedidos</button>
       <button class="admin-tab" data-aba="mesas" onclick="mostrarAbaAdmin('mesas')">Mesas</button>
       <button class="admin-tab" data-aba="cardapio" onclick="mostrarAbaAdmin('cardapio')">Cardápio</button>
+      <button class="admin-tab" data-aba="financeiro" onclick="mostrarAbaAdmin('financeiro')">💰 Financeiro</button>
       <button class="admin-tab" data-aba="config" onclick="mostrarAbaAdmin('config')">Config</button>
     </div>
     <div id="adminPedidosWrap">
+    <div id="resumoAdmin" style="margin-bottom:12px;"></div>
     <div class="admin-filters" id="adminFilters">
       <button class="filter-btn active" data-f="todos">Todos</button>
       <button class="filter-btn" data-f="novo">Novos</button>
@@ -723,11 +725,14 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
       <div style="margin-bottom:12px;">
         <button class="btn-primary" onclick="salvarCardapioFirebase()"><i class="fa-solid fa-cloud-arrow-up"></i> Salvar cardápio</button>
       </div>
-      <p style="color:var(--ash);font-size:12px;line-height:1.5;margin-bottom:12px;">Edite nome, preço, descrição, categoria e foto. Itens desativados somem do cardápio do cliente. Depois de editar, toque em <b>Salvar cardápio</b> — o cliente vê a mudança na hora, sem fechar a página.</p>
+      <p style="color:var(--ash);font-size:12px;line-height:1.5;margin-bottom:12px;">Edite nome, preço, custo, descrição, categoria e foto. O custo é o que você gasta para fazer o item e entra no cálculo do lucro (aba Financeiro). Itens desativados somem do cardápio do cliente. Depois de editar, toque em <b>Salvar cardápio</b> — o cliente vê a mudança na hora, sem fechar a página.</p>
       <div id="adminCardapio"></div>
       <div style="margin-top:14px;border-top:1px solid var(--line);padding-top:14px;">
         <button class="btn-mini" onclick="restaurarCardapioPadrao()" style="width:100%;">Restaurar cardápio original</button>
       </div>
+    </div>
+    <div id="adminFinanceiroWrap" style="display:none;">
+      <div id="adminFinanceiro"></div>
     </div>
     <div id="adminConfigWrap" style="display:none;">
       <div style="margin-bottom:12px;">
@@ -757,6 +762,20 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
       <div class="rota-label">Impressoras Bluetooth — uma para cada lugar</div>
       <div id="cfgImpressoras"></div>
       <p style="color:var(--ash);font-size:12px;line-height:1.5;">Cada impressora imprime só a parte dela: a do churrasqueiro só os espetinhos, a da cozinha só as marmitas (com as observações), e a do caixa a comanda completa. Conecte as 3 no mesmo celular do admin. Se uma não estiver conectada, aquela parte só não imprime — o pedido continua aparecendo no painel.</p>
+      <div style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px;">
+        <div class="rota-label">💰 Financeiro — custos fixos (mensal)</div>
+        <div class="field">
+          <label>Aluguel mensal (R$)</label>
+          <input id="cfgFinAluguel" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Ex: 1500" autocomplete="off">
+        </div>
+        <div class="rota-label">Salários dos funcionários (mensal)</div>
+        <div id="cfgFinSalarios"></div>
+        <button class="btn-mini" onclick="adicionarFinSalario()" style="width:100%;margin-bottom:10px;">+ Adicionar funcionário</button>
+        <div class="rota-label">Outras despesas fixas (mensal)</div>
+        <div id="cfgFinDespesas"></div>
+        <button class="btn-mini" onclick="adicionarFinDespesa()" style="width:100%;">+ Adicionar despesa</button>
+        <p style="color:var(--ash);font-size:12px;line-height:1.5;margin-top:10px;">O custo de cada produto (para calcular o lucro) é editado na aba <b>Cardápio</b>, no campo "Custo" de cada item. Toque em <b>Salvar configurações</b> no topo para gravar.</p>
+      </div>
     </div>
 
 
@@ -1576,15 +1595,206 @@ async function cancelarPedido(key){
   showToast('Pedido #' + (p.num || '') + ' cancelado');
 }
 
+// ---------- RESUMO DA MESA (pessoas e gasto de cada um) ----------
+function resumoMesaAdmin(n){
+  const hoje = hojeStr();
+  const pedidosMesa = pedidosAdmin.filter(p => p.data === hoje && p.tipo === 'mesa' && String(p.mesa) === String(n) && p.status !== 'cancelado');
+  const pessoas = {};
+  pedidosMesa.forEach(p => {
+    const nome = ((p.nome || '').trim() || 'Sem nome');
+    if (!pessoas[nome]) pessoas[nome] = { total: 0, itens: 0 };
+    pessoas[nome].total += (p.total || 0);
+    pessoas[nome].itens += (p.totalItens || 0);
+  });
+  const total = Object.values(pessoas).reduce((s, x) => s + x.total, 0);
+  const mesa = (typeof mesasState !== 'undefined' && mesasState[n]) ? mesasState[n] : {};
+  const aberta = !(mesa && mesa.data === hoje && mesa.fechada);
+  return { pessoas, total, aberta, contaPedida: !!(mesa && mesa.contaPedida) };
+}
+function mesaInfoAdmin(p){
+  const r = resumoMesaAdmin(p.mesa);
+  const nomes = Object.keys(r.pessoas);
+  if (!nomes.length) return '<div class="pedido-obs">🪑 Mesa ' + escapeHtml(String(p.mesa || '')) + ' · ' + (r.aberta ? 'aberta' : 'fechada') + '</div>';
+  const linhas = nomes.map(nome => escapeHtml(nome) + ' · ' + formatMoney(r.pessoas[nome].total)).join(' &nbsp;·&nbsp; ');
+  return '<div class="pedido-obs">🪑 Mesa ' + escapeHtml(String(p.mesa || '')) + ' · ' + (r.aberta ? 'aberta' : 'fechada') + (r.contaPedida ? ' · 🧾 conta pedida' : '') + '<br>👤 ' + linhas + '<br><b>Total da mesa: ' + formatMoney(r.total) + '</b></div>';
+}
+// ---------- STATUS DAS PARTES (quem viu / preparou / entregou) ----------
+function statusPartesAdmin(p){
+  const partes = dividirPedido(p);
+  const linhas = [];
+  if (partes.marmitas.length) {
+    if (p.cozinhaPronto) linhas.push('🍲 Marmita: ✅ pronta por <b>' + escapeHtml(p.cozinhaPor || '') + '</b>');
+    else if (p.cozinhaPor) linhas.push('🍲 Marmita: 👀 <b>' + escapeHtml(p.cozinhaPor) + '</b> viu e está preparando');
+    else if (p.cozinhaViu) linhas.push('🍲 Marmita: 👀 a cozinha já viu — aguardando preparo');
+    else linhas.push('🍲 Marmita: ⏳ aguardando a cozinha ver');
+  }
+  if (partes.espetos.length) {
+    if (p.churrasqueiroPronto) linhas.push('🥩 Espetinho: ✅ pronto por <b>' + escapeHtml(p.churrasqueiroPor || '') + '</b>');
+    else if (p.churrasqueiroPor) linhas.push('🥩 Espetinho: 👀 <b>' + escapeHtml(p.churrasqueiroPor) + '</b> viu e está preparando');
+    else if (p.churrasqueiroViu) linhas.push('🥩 Espetinho: 👀 o churrasqueiro já viu — aguardando preparo');
+    else linhas.push('🥩 Espetinho: ⏳ aguardando o churrasqueiro ver');
+  }
+  if (p.status === 'entregue') linhas.push('🤝 Entrega: ✅ entregue por <b>' + escapeHtml(p.entreguePor || p.garcom || '') + '</b>');
+  else if (p.garcom) linhas.push('🤝 Entrega: com o garçom <b>' + escapeHtml(p.garcom) + '</b>');
+  else linhas.push('🤝 Entrega: ⏳ aguardando o garçom');
+  return '<div class="pedido-obs">' + linhas.join('<br>') + '</div>';
+}
+// ---------- MESAS ABERTAS HOJE ----------
+function mesasAbertasHoje(){
+  const hoje = hojeStr();
+  const numeros = {};
+  if (typeof mesasState !== 'undefined') {
+    Object.keys(mesasState).forEach(n => { const m = mesasState[n]; if (m && m.data === hoje && !m.fechada) numeros[n] = true; });
+  }
+  pedidosAdmin.forEach(p => { if (p.data === hoje && p.tipo === 'mesa' && p.mesa) numeros[String(p.mesa)] = true; });
+  Object.keys(numeros).forEach(n => { const m = mesasState[n]; if (m && m.data === hoje && m.fechada) delete numeros[n]; });
+  return Object.keys(numeros).sort((a,b) => Number(a) - Number(b));
+}
+// ---------- RESUMO AO VIVO (mesas abertas + saída de produtos) ----------
+function renderResumoAdmin(){
+  const box = document.getElementById('resumoAdmin');
+  if (!box) return;
+  const hoje = hojeStr();
+  const abertas = mesasAbertasHoje();
+  const deHoje = pedidosAdmin.filter(p => p.data === hoje && p.status !== 'cancelado');
+  const porItem = {};
+  deHoje.forEach(p => {
+    (p.itens || []).forEach(i => {
+      const base = String(i.nome || '').replace(/\s*\(sem\s+.*\)\s*$/, '').trim();
+      const cat = categoriaDoItemPedido(i);
+      const chave = base || String(i.nome || '');
+      if (!porItem[chave]) porItem[chave] = { cat, total: 0, entregues: 0 };
+      porItem[chave].total += (Number(i.qtd) || 0);
+      if (p.status === 'entregue') porItem[chave].entregues += (Number(i.qtd) || 0);
+    });
+  });
+  const cats = [
+    { id: 'jantinhas', titulo: '🍲 Marmitas' },
+    { id: 'espetos', titulo: '🥩 Espetinhos' },
+    { id: 'bebidas', titulo: '🥤 Bebidas' },
+    { id: 'outros', titulo: '📦 Outros' }
+  ];
+  const catDe = c => c === 'jantinhas' ? 'jantinhas' : (c === 'tradicionais' || c === 'especiais') ? 'espetos' : c === 'bebidas' ? 'bebidas' : 'outros';
+  let linhas = '';
+  cats.forEach(c => {
+    const itens = Object.keys(porItem).filter(nm => catDe(porItem[nm].cat) === c.id).sort();
+    if (!itens.length) return;
+    const tot = itens.reduce((s, nm) => s + porItem[nm].total, 0);
+    const ent = itens.reduce((s, nm) => s + porItem[nm].entregues, 0);
+    linhas += '<div class="resumo-linha"><span><b>' + c.titulo + '</b></span><b>' + tot + ' no total · ✅ ' + ent + ' entregues · ⏳ ' + (tot - ent) + ' faltam</b></div>';
+    itens.forEach(nm => {
+      const it = porItem[nm];
+      linhas += '<div class="resumo-linha" style="padding-left:14px;"><span>' + escapeHtml(nm) + '</span><span>' + it.total + ' · ✅ ' + it.entregues + ' · ⏳ ' + (it.total - it.entregues) + '</span></div>';
+    });
+  });
+  box.innerHTML = '<div class="resumo-tipos"><div class="resumo-titulo">🪑 ' + abertas.length + ' mesa' + (abertas.length === 1 ? '' : 's') + ' aberta' + (abertas.length === 1 ? '' : 's') + ' · 📦 Saída de hoje (ao vivo)</div>' + (linhas || '<div class="resumo-linha"><span>Nenhum produto vendido hoje ainda</span></div>') + '</div>';
+}
+// ---------- CUSTO DO PRODUTO (para o lucro) ----------
+function custoDoItem(nome){
+  const base = String(nome || '').replace(/\s*\(sem\s+.*\)\s*$/, '').replace(/\s*\(espetinho:.*\)\s*$/, '').trim().toLowerCase();
+  const item = CARDAPIO.find(c => c.nome.toLowerCase() === base) || CARDAPIO.find(c => c.nome.toLowerCase() === String(nome || '').toLowerCase());
+  return item ? (Number(item.custo) || 0) : 0;
+}
+// ---------- FINANCEIRO (aba do admin) ----------
+function renderFinanceiro(){
+  const wrap = document.getElementById('adminFinanceiro');
+  if (!wrap) return;
+  const hoje = hojeStr();
+  const deHoje = pedidosAdmin.filter(p => p.data === hoje && p.status !== 'cancelado');
+  const vendas = deHoje.reduce((s, p) => s + (p.total || 0), 0);
+  const nPed = deHoje.length;
+  const ticket = nPed ? vendas / nPed : 0;
+  const porItem = {};
+  let custoProdutos = 0;
+  deHoje.forEach(p => {
+    (p.itens || []).forEach(i => {
+      const base = String(i.nome || '').replace(/\s*\(sem\s+.*\)\s*$/, '').trim();
+      const qtd = Number(i.qtd) || 0;
+      if (!porItem[base]) porItem[base] = { qtd: 0, receita: 0, custo: 0 };
+      porItem[base].qtd += qtd;
+      porItem[base].receita += (Number(i.preco) || 0) * qtd;
+      const c = custoDoItem(i.nome);
+      porItem[base].custo += c * qtd;
+      custoProdutos += c * qtd;
+    });
+  });
+  const aluguel = Number(configLoja.finAluguel) || 0;
+  const salarios = (configLoja.finSalarios || []).reduce((s, x) => s + (Number(x.valor) || 0), 0);
+  const despesas = (configLoja.finDespesas || []).reduce((s, x) => s + (Number(x.valor) || 0), 0);
+  const fixosMes = aluguel + salarios + despesas;
+  const fixosDia = fixosMes / 30;
+  const lucro = vendas - fixosDia - custoProdutos;
+  const linhasProdutos = Object.keys(porItem).sort().map(nm => '<div class="resumo-linha"><span>' + escapeHtml(nm) + ' ×' + porItem[nm].qtd + '</span><span>' + formatMoney(porItem[nm].receita) + (porItem[nm].custo ? ' · custo ' + formatMoney(porItem[nm].custo) : '') + '</span></div>').join('');
+  const linhasSalarios = (configLoja.finSalarios || []).map(x => '<div class="resumo-linha"><span>👤 ' + escapeHtml(x.nome || 'Funcionário') + '</span><span>' + formatMoney(Number(x.valor) || 0) + '/mês</span></div>').join('');
+  const linhasDespesas = (configLoja.finDespesas || []).map(x => '<div class="resumo-linha"><span>' + escapeHtml(x.nome || 'Despesa') + '</span><span>' + formatMoney(Number(x.valor) || 0) + '/mês</span></div>').join('');
+  wrap.innerHTML =
+    '<div class="resumo-tipos"><div class="resumo-titulo">💰 Vendas de hoje</div>' +
+    '<div class="resumo-linha"><span>Total vendido</span><b>' + formatMoney(vendas) + '</b></div>' +
+    '<div class="resumo-linha"><span>Pedidos (sem cancelados)</span><span>' + nPed + '</span></div>' +
+    '<div class="resumo-linha"><span>Ticket médio</span><span>' + formatMoney(ticket) + '</span></div></div>' +
+    '<div class="resumo-tipos"><div class="resumo-titulo">📦 Produto usado hoje (quantidade vendida)</div>' +
+    (linhasProdutos || '<div class="resumo-linha"><span>Nada vendido hoje ainda</span></div>') + '</div>' +
+    '<div class="resumo-tipos"><div class="resumo-titulo">🏠 Custos fixos (mensal)</div>' +
+    '<div class="resumo-linha"><span>Aluguel</span><span>' + formatMoney(aluguel) + '</span></div>' +
+    (linhasSalarios || '<div class="resumo-linha"><span>Nenhum salário cadastrado</span></div>') +
+    (linhasDespesas || '') +
+    '<div class="resumo-linha"><span><b>Total fixo / mês</b></span><b>' + formatMoney(fixosMes) + '</b></div>' +
+    '<div class="resumo-linha"><span>Custo fixo por dia (÷30)</span><span>' + formatMoney(fixosDia) + '</span></div></div>' +
+    '<div class="resumo-tipos"><div class="resumo-titulo">📈 Lucro de hoje</div>' +
+    '<div class="resumo-linha"><span>Vendas</span><span>' + formatMoney(vendas) + '</span></div>' +
+    '<div class="resumo-linha"><span>(−) Custo fixo do dia</span><span>− ' + formatMoney(fixosDia) + '</span></div>' +
+    '<div class="resumo-linha"><span>(−) Custo dos produtos</span><span>− ' + formatMoney(custoProdutos) + '</span></div>' +
+    '<div class="resumo-linha"><span><b>Lucro de hoje</b></span><b style="color:' + (lucro >= 0 ? '#16a34a' : '#dc2626') + ';">' + formatMoney(lucro) + '</b></div></div>' +
+    '<p style="color:var(--ash);font-size:12px;line-height:1.5;">Aluguel, salários e despesas são editados na aba <b>Config</b> (seção Financeiro). O custo de cada produto é editado na aba <b>Cardápio</b>, no campo "Custo" de cada item.</p>';
+}
+// ---------- CONFIG FINANCEIRO (aluguel, salários, despesas) ----------
+function renderFinConfig(){
+  const g = id => document.getElementById(id);
+  if (!g('cfgFinAluguel')) return;
+  const al = g('cfgFinAluguel');
+  if (document.activeElement !== al) al.value = Number(configLoja.finAluguel) || 0;
+  al.oninput = () => { configLoja.finAluguel = parseFloat(String(al.value).replace(',', '.')) || 0; };
+  const sal = g('cfgFinSalarios');
+  if (sal) {
+    sal.innerHTML = (configLoja.finSalarios || []).map((x, i) =>
+      '<div class="cfg-row"><input type="text" placeholder="Nome do funcionário" value="' + escapeHtml(x.nome || '') + '" data-fin-sal-nome="' + i + '">' +
+      '<input type="number" inputmode="decimal" step="0.01" min="0" placeholder="Salário R$" value="' + (Number(x.valor) || 0) + '" data-fin-sal-valor="' + i + '">' +
+      '<button class="btn-mini" onclick="removerFinSalario(' + i + ')">✕</button></div>').join('') || '<div style="color:var(--ash);font-size:12px;margin-bottom:8px;">Nenhum funcionário cadastrado.</div>';
+    sal.querySelectorAll('[data-fin-sal-nome]').forEach(el => el.addEventListener('input', () => { const i = Number(el.dataset.finSalNome); if (configLoja.finSalarios[i]) configLoja.finSalarios[i].nome = el.value; }));
+    sal.querySelectorAll('[data-fin-sal-valor]').forEach(el => el.addEventListener('input', () => { const i = Number(el.dataset.finSalValor); if (configLoja.finSalarios[i]) configLoja.finSalarios[i].valor = parseFloat(String(el.value).replace(',', '.')) || 0; }));
+  }
+  const des = g('cfgFinDespesas');
+  if (des) {
+    des.innerHTML = (configLoja.finDespesas || []).map((x, i) =>
+      '<div class="cfg-row"><input type="text" placeholder="Nome da despesa" value="' + escapeHtml(x.nome || '') + '" data-fin-des-nome="' + i + '">' +
+      '<input type="number" inputmode="decimal" step="0.01" min="0" placeholder="Valor R$" value="' + (Number(x.valor) || 0) + '" data-fin-des-valor="' + i + '">' +
+      '<button class="btn-mini" onclick="removerFinDespesa(' + i + ')">✕</button></div>').join('') || '<div style="color:var(--ash);font-size:12px;margin-bottom:8px;">Nenhuma despesa cadastrada.</div>';
+    des.querySelectorAll('[data-fin-des-nome]').forEach(el => el.addEventListener('input', () => { const i = Number(el.dataset.finDesNome); if (configLoja.finDespesas[i]) configLoja.finDespesas[i].nome = el.value; }));
+    des.querySelectorAll('[data-fin-des-valor]').forEach(el => el.addEventListener('input', () => { const i = Number(el.dataset.finDesValor); if (configLoja.finDespesas[i]) configLoja.finDespesas[i].valor = parseFloat(String(el.value).replace(',', '.')) || 0; }));
+  }
+}
+function adicionarFinSalario(){ if (!Array.isArray(configLoja.finSalarios)) configLoja.finSalarios = []; configLoja.finSalarios.push({ nome: '', valor: 0 }); renderFinConfig(); }
+function removerFinSalario(i){ if (Array.isArray(configLoja.finSalarios)) configLoja.finSalarios.splice(i, 1); renderFinConfig(); }
+function adicionarFinDespesa(){ if (!Array.isArray(configLoja.finDespesas)) configLoja.finDespesas = []; configLoja.finDespesas.push({ nome: '', valor: 0 }); renderFinConfig(); }
+function removerFinDespesa(i){ if (Array.isArray(configLoja.finDespesas)) configLoja.finDespesas.splice(i, 1); renderFinConfig(); }
 function renderAdmin(){
   const lista = document.getElementById('adminLista');
   if (!lista) return;
   const hoje = new Date().toLocaleDateString('pt-BR');
   const deHoje = pedidosAdmin.filter(p => p.data === hoje);
   const visiveis = deHoje.filter(p => filtroAdmin === 'todos' || p.status === filtroAdmin);
+  visiveis.sort((a, b) => {
+    const pend = p => (p.status === 'novo' || p.status === 'preparo') ? 0 : 1;
+    const pa = pend(a), pb = pend(b);
+    if (pa !== pb) return pa - pb;
+    if (pa === 0) return (a.ts || 0) - (b.ts || 0);
+    return (b.ts || 0) - (a.ts || 0);
+  });
   document.getElementById('statNovos').textContent = deHoje.filter(p => p.status === 'novo').length;
   document.getElementById('statHoje').textContent = deHoje.filter(p => p.status !== 'cancelado').length;
   document.getElementById('statTotalHoje').textContent = formatMoney(deHoje.filter(p => p.status !== 'cancelado').reduce((s,p) => s + (p.total || 0), 0));
+  renderResumoAdmin();
+  renderFinanceiro();
   if (!visiveis.length) {
     lista.innerHTML = '<div class="admin-empty">Nenhum pedido por aqui ainda.<br>Os pedidos das mesas aparecem aqui na hora.</div>';
     return;
@@ -1599,10 +1809,8 @@ function renderAdmin(){
       '<div class="pedido-itens">' + itensHtml + '</div>' +
       (p.obs ? '<div class="pedido-obs">📝 ' + escapeHtml(p.obs) + '</div>' : '') +
       (p.endereco ? '<div class="pedido-obs">📍 ' + escapeHtml(p.endereco) + '</div>' : '') +
-      (p.status === 'entregue' && p.entreguePor ? '<div class="pedido-obs">✅ Entregue pelo garçom <b>' + escapeHtml(p.entreguePor) + '</b></div>' : '') +
-      (p.status !== 'entregue' && p.garcom ? '<div class="pedido-obs">🤝 Com o garçom <b>' + escapeHtml(p.garcom) + '</b></div>' : '') +
-      (p.cozinhaPronto ? '<div class="pedido-obs">🍲 Marmitas prontas por <b>' + escapeHtml(p.cozinhaPor || '') + '</b></div>' : (p.cozinhaPor ? '<div class="pedido-obs">🍲 Cozinha: com <b>' + escapeHtml(p.cozinhaPor) + '</b></div>' : '')) +
-      (p.churrasqueiroPronto ? '<div class="pedido-obs">🥩 Espetinhos prontos por <b>' + escapeHtml(p.churrasqueiroPor || '') + '</b></div>' : (p.churrasqueiroPor ? '<div class="pedido-obs">🥩 Churrasqueiro: com <b>' + escapeHtml(p.churrasqueiroPor) + '</b></div>' : '')) +
+      statusPartesAdmin(p) +
+      (p.tipo === 'mesa' ? mesaInfoAdmin(p) : '') +
       '<div class="pedido-total"><span>Total</span><span>' + formatMoney(p.total || 0) + '</span></div>' +
       '<div class="pedido-acoes">' +
       (p.status === 'novo' ? '<button class="btn-mini primary" onclick="mudarStatusPedido(\'' + p._key + '\',\'preparo\')">Em preparo</button>' : '') +
@@ -2522,9 +2730,11 @@ function mostrarAbaAdmin(aba){
   document.getElementById('adminMesasWrap').style.display = aba === 'mesas' ? 'block' : 'none';
   document.getElementById('adminCardapioWrap').style.display = aba === 'cardapio' ? 'block' : 'none';
   document.getElementById('adminConfigWrap').style.display = aba === 'config' ? 'block' : 'none';
+  document.getElementById('adminFinanceiroWrap').style.display = aba === 'financeiro' ? 'block' : 'none';
   if (aba === 'mesas') renderMesasAdmin();
   if (aba === 'cardapio') renderConfigCardapio();
   if (aba === 'config') { renderConfigLoja(); renderEquipeAdmin(); }
+  if (aba === 'financeiro') renderFinanceiro();
 }
 
 function renderMesasAdmin(){
@@ -2724,6 +2934,7 @@ function renderConfigCardapio(){
           (item.foto ? '<img class="cfg-foto-prev" src="' + escapeHtml(item.foto) + '" alt="">' : '<div class="cfg-foto-prev"><i class="fa-solid fa-fire-flame-curved"></i></div>') +
           '<input type="text" value="' + escapeHtml(item.nome) + '" placeholder="Nome do item" data-campo="nome" data-id="' + item.id + '">' +
           '<input type="number" inputmode="decimal" step="0.5" min="0" value="' + item.preco + '" data-campo="preco" data-id="' + item.id + '">' +
+          '<input type="number" inputmode="decimal" step="0.5" min="0" value="' + (item.custo || 0) + '" placeholder="Custo" title="Custo para fazer este item (entra no lucro)" data-campo="custo" data-id="' + item.id + '">' +
         '</div>' +
         '<div class="cfg-row"><input type="text" value="' + escapeHtml(item.desc || '') + '" placeholder="Descrição (opcional)" data-campo="desc" data-id="' + item.id + '">' +
         '<select data-campo="categoria" data-id="' + item.id + '">' + CATEGORIAS.map(c => '<option value="' + c.id + '"' + (c.id === item.categoria ? ' selected' : '') + '>' + c.nome + '</option>').join('') + '</select></div>' +
@@ -2742,6 +2953,7 @@ function renderConfigCardapio(){
     if (!item) return;
     const campo = el.dataset.campo;
     if (campo === 'preco') item.preco = parseFloat(String(el.value).replace(',', '.')) || 0;
+    else if (campo === 'custo') item.custo = parseFloat(String(el.value).replace(',', '.')) || 0;
     else item[campo] = el.value;
     cardapioSujo = true;
   }));
@@ -2749,7 +2961,7 @@ function renderConfigCardapio(){
 
 function adicionarItemCardapio(catId){
   const maxId = CARDAPIO.reduce((m, i) => Math.max(m, Number(i.id) || 0), 0);
-  CARDAPIO.push({ id: maxId + 1, nome: 'Novo item', categoria: catId, preco: 0, desc: '', ativo: true });
+  CARDAPIO.push({ id: maxId + 1, nome: 'Novo item', categoria: catId, preco: 0, custo: 0, desc: '', ativo: true });
   cardapioSujo = true;
   renderConfigCardapio();
   showToast('Item adicionado — edite nome e preço');
@@ -2823,7 +3035,7 @@ function restaurarCardapioPadrao(){
 // ==========================================
 
 // ---------- CONFIG DA LOJA (Pix + 3 WhatsApp) ----------
-let configLoja = { pixChave: '', pixNome: '', waChurrasqueiro: '', waCozinha: '', waCaixa: '' };
+let configLoja = { pixChave: '', pixNome: '', waChurrasqueiro: '', waCozinha: '', waCaixa: '', finAluguel: 0, finSalarios: [], finDespesas: [] };
 let fbConfigRef = null;
 try { const salvo = JSON.parse(localStorage.getItem('camisa11_config') || 'null'); if (salvo) configLoja = { ...configLoja, ...salvo }; } catch(e){}
 function getConfigRef(){
@@ -2859,11 +3071,13 @@ function renderConfigLoja(){
   g('cfgWaCozinha').value = (id => id in digitado ? digitado[id] : (configLoja.waCozinha || ''))('cfgWaCozinha');
   g('cfgWaCaixa').value = (id => id in digitado ? digitado[id] : (configLoja.waCaixa || ''))('cfgWaCaixa');
   if (foco && foco in digitado) { const el = g(foco); if (el) { el.focus(); if (pos !== null) { try { el.setSelectionRange(pos, pos); } catch(e){} } } }
+  renderFinConfig();
   renderImpressorasConfig();
 }
 async function salvarConfigLoja(){
   const g = id => (document.getElementById(id).value || '').trim();
-  configLoja = { pixChave: g('cfgPixChave'), pixNome: g('cfgPixNome'), waChurrasqueiro: g('cfgWaChurrasqueiro'), waCozinha: g('cfgWaCozinha'), waCaixa: g('cfgWaCaixa') };
+  const finAluguel = parseFloat(String((document.getElementById('cfgFinAluguel') || {}).value || '0').replace(',', '.')) || 0;
+  configLoja = { pixChave: g('cfgPixChave'), pixNome: g('cfgPixNome'), waChurrasqueiro: g('cfgWaChurrasqueiro'), waCozinha: g('cfgWaCozinha'), waCaixa: g('cfgWaCaixa'), finAluguel, finSalarios: configLoja.finSalarios || [], finDespesas: configLoja.finDespesas || [] };
   try { localStorage.setItem('camisa11_config', JSON.stringify(configLoja)); } catch(e){}
   const ref = getConfigRef();
   if (!ref) { showToast('Sem conexão — salvo só neste aparelho'); atualizarPixCheckout(); return; }
@@ -3491,6 +3705,16 @@ function renderParteView(papel){
   const porCampo = papel === 'cozinha' ? 'cozinhaPor' : 'churrasqueiroPor';
   const deHoje = pedidosAdmin.filter(p => p.data === hoje && p.status !== 'cancelado' && dividirPedido(p)[campoItens].length > 0);
   deHoje.sort((a,b) => (b.ts || 0) - (a.ts || 0));
+  const viuCampo = papel === 'cozinha' ? 'cozinhaViu' : 'churrasqueiroViu';
+  const vistaAberta = document.getElementById('garcomView') && document.getElementById('garcomView').classList.contains('show');
+  if (vistaAberta) {
+    deHoje.forEach(p => {
+      if (p.status !== 'entregue' && !p[viuCampo]) {
+        p[viuCampo] = Date.now();
+        try { if (fbRef) fbRef.child(p._key).update({ [viuCampo]: p[viuCampo] }); } catch(e){}
+      }
+    });
+  }
   document.getElementById('garcomStatAbertos').textContent = deHoje.filter(p => !p[prontoCampo]).length;
   document.getElementById('garcomStatEntregues').textContent = deHoje.filter(p => p[prontoCampo]).length;
   if (!deHoje.length) { lista.innerHTML = '<div class="admin-empty">Nenhum pedido com ' + (papel === 'cozinha' ? 'marmita' : 'espetinho') + ' hoje ainda.<br>Quando chegar um, ele aparece aqui.</div>'; return; }
