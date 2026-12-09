@@ -787,6 +787,21 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
 </div>
 
 
+<!-- CONFIRMAÇÃO (substitui o confirm() do navegador) -->
+<div class="overlay" id="confirmOverlay">
+  <div class="sheet">
+    <div class="sheet-header">
+      <h2 id="confirmTitulo">Confirmar</h2>
+      <button onclick="responderConfirmacao(false)"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div class="sheet-body"><p id="confirmTexto" style="font-size:14px;line-height:1.5;margin:0;"></p></div>
+    <div class="sheet-footer">
+      <button class="btn-primary" id="confirmSimBtn" onclick="responderConfirmacao(true)">Sim, confirmar</button>
+      <button class="btn-mini" onclick="responderConfirmacao(false)" style="width:100%;margin-top:8px;">Cancelar</button>
+    </div>
+  </div>
+</div>
+
 <!-- MINHA CONTA -->
 <div class="overlay" id="minhaContaOverlay">
   <div class="sheet">
@@ -2029,11 +2044,13 @@ function adicionarItemCardapio(catId){
 function excluirItemCardapio(id){
   const item = CARDAPIO.find(i => i.id === id);
   if (!item) return;
-  if (!confirm('Excluir "' + item.nome + '" do cardápio?')) return;
-  const idx = CARDAPIO.findIndex(i => i.id === id);
-  CARDAPIO.splice(idx, 1);
-  cardapioSujo = true;
-  renderConfigCardapio();
+  pedirConfirmacao('Excluir item', 'Excluir "' + item.nome + '" do cardápio?', 'Sim, excluir').then(ok => {
+    if (!ok) return;
+    const idx = CARDAPIO.findIndex(i => i.id === id);
+    CARDAPIO.splice(idx, 1);
+    cardapioSujo = true;
+    renderConfigCardapio();
+  });
 }
 function alternarItemAtivo(id){
   const item = CARDAPIO.find(i => i.id === id);
@@ -2075,13 +2092,15 @@ async function salvarCardapioFirebase(){
   } catch(e){ showToast('Não consegui salvar. Tenta de novo.'); }
 }
 function restaurarCardapioPadrao(){
-  if (!confirm('Voltar o cardápio para o original? Suas mudanças serão perdidas.')) return;
-  CARDAPIO = CARDAPIO_PADRAO.map(i => ({ ...i }));
-  cardapioSujo = true;
-  renderConfigCardapio();
-  renderMenu();
-  atualizarFab();
-  showToast('Cardápio original restaurado — toque em Salvar cardápio para confirmar');
+  pedirConfirmacao('Restaurar cardápio', 'Voltar o cardápio para o original? Suas mudanças serão perdidas.', 'Sim, restaurar').then(ok => {
+    if (!ok) return;
+    CARDAPIO = CARDAPIO_PADRAO.map(i => ({ ...i }));
+    cardapioSujo = true;
+    renderConfigCardapio();
+    renderMenu();
+    atualizarFab();
+    showToast('Cardápio original restaurado — toque em Salvar cardápio para confirmar');
+  });
 }
 
 
@@ -2499,7 +2518,8 @@ async function aprovarMembroEquipe(papel, key){
 async function recusarMembroEquipe(papel, key){
   const m = (equipeListas[papel] || []).find(x => x._key === key);
   if (!m) return;
-  if (!confirm('Recusar o cadastro de "' + m.nome + '"? O cadastro será apagado.')) return;
+  const ok = await pedirConfirmacao('Recusar cadastro', 'Recusar o cadastro de "' + m.nome + '"? O cadastro será apagado.', 'Sim, recusar');
+  if (!ok) return;
   const ref = getEquipeRef(papel);
   if (!ref) return;
   try { await ref.child(key).remove(); showToast('Cadastro recusado'); } catch(e){ showToast('Não consegui recusar.'); }
@@ -2507,11 +2527,29 @@ async function recusarMembroEquipe(papel, key){
 async function removerMembroEquipe(papel, key){
   const m = (equipeListas[papel] || []).find(x => x._key === key);
   if (!m) return;
-  if (!confirm('Remover "' + m.nome + '" (' + papelInfo(papel).titulo.toLowerCase() + ')? Ele não vai mais conseguir entrar.')) return;
+  const ok = await pedirConfirmacao('Remover da equipe', 'Remover "' + m.nome + '" (' + papelInfo(papel).titulo.toLowerCase() + ')? Ele não vai mais conseguir entrar.', 'Sim, remover');
+  if (!ok) return;
   const ref = getEquipeRef(papel);
   if (!ref) return;
   try { await ref.child(key).remove(); showToast('Removido'); } catch(e){ showToast('Não consegui remover.'); }
 }
+
+// ---------- CONFIRMAÇÃO NA TELA (em vez do confirm() do navegador) ----------
+let _confirmResolver = null;
+function pedirConfirmacao(titulo, texto, textoBotao){
+  return new Promise(res => {
+    _confirmResolver = res;
+    document.getElementById('confirmTitulo').textContent = titulo;
+    document.getElementById('confirmTexto').textContent = texto;
+    document.getElementById('confirmSimBtn').textContent = textoBotao || 'Sim, confirmar';
+    document.getElementById('confirmOverlay').classList.add('show');
+  });
+}
+function responderConfirmacao(v){
+  document.getElementById('confirmOverlay').classList.remove('show');
+  if (_confirmResolver) { const r = _confirmResolver; _confirmResolver = null; r(v); }
+}
+document.getElementById('confirmOverlay').addEventListener('click', e => { if (e.target.id === 'confirmOverlay') responderConfirmacao(false); });
 
 // ---------- LOGIN / CADASTRO DA EQUIPE ----------
 function atualizarBotaoEquipe(){
