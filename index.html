@@ -658,6 +658,7 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
       <div class="field hidden" id="campoEndereco">
         <label>Endereço de entrega</label>
         <textarea id="enderecoEntrega" placeholder="Rua, número, bairro, ponto de referência"></textarea>
+        <div class="pedido-obs" id="enderecoSalvoHint" style="display:none;">Endereço salvo neste celular — já veio preenchido da última entrega.</div>
       </div>
       <div class="field hidden" id="campoMesa">
         <label>Número da mesa</label>
@@ -685,7 +686,8 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
           <div id="pixNomeCliente" style="font-size:12px;color:var(--ash);margin-top:4px;"></div>
         </div>
         <div class="tipo-grid" style="margin-top:8px;">
-          <div class="tipo-btn active" data-pag="local"><i class="fa-solid fa-money-bill-wave"></i>Pagar no local</div>
+          <div class="tipo-btn active" data-pag="local"><i class="fa-solid fa-store"></i>Pagar no local</div>
+          <div class="tipo-btn" data-pag="dinheiro"><i class="fa-solid fa-money-bill-wave"></i>Dinheiro</div>
           <div class="tipo-btn" data-pag="pix"><i class="fa-solid fa-qrcode"></i>Pix</div>
         </div>
       </div>
@@ -1363,6 +1365,16 @@ function abrirCheckout(){
   document.getElementById('checkoutOverlay').classList.add('show');
   atualizarOcupacaoMesas();
   atualizarHintNome();
+  atualizarHintEndereco();
+}
+function atualizarHintEndereco(){
+  try {
+    const salvo = localStorage.getItem('camisa11_cliente_endereco');
+    const campo = document.getElementById('enderecoEntrega');
+    if (salvo && campo && !campo.value.trim()) campo.value = salvo;
+    const hint = document.getElementById('enderecoSalvoHint');
+    if (hint) hint.style.display = salvo ? '' : 'none';
+  } catch(e){}
 }
 function fecharCheckout(){ document.getElementById('checkoutOverlay').classList.remove('show'); }
 
@@ -1478,7 +1490,7 @@ async function enviarPedido(){
   if (obs) { linhas.push(``); linhas.push(`📝 *Obs:* ${obs}`); }
   linhas.push(``);
   linhas.push(`💰 *TOTAL: ${formatMoney(totalCarrinho())}*`);
-  linhas.push(`💳 Pagamento: ${pagamentoEscolhido === 'pix' ? 'Pix' : 'no local'}`);
+  linhas.push(`💳 Pagamento: ${textoPagamento(pagamentoEscolhido)}`);
 
   const msg = linhas.join('\n');
   const pedido = {
@@ -1496,6 +1508,7 @@ async function enviarPedido(){
   salvarPedidoFirebase(pedido);
   if (tipoPedido === 'mesa' && !modoAdmin) salvarSessaoMesaLocal(document.getElementById('numeroMesa').value, (document.getElementById('senhaMesaInput').value || '').trim());
   if (!modoAdmin && nome) { try { localStorage.setItem('camisa11_cliente_nome', nome); } catch(e){} }
+  if (!modoAdmin && tipoPedido === 'entrega') { const end = (document.getElementById('enderecoEntrega').value || '').trim(); if (end) { try { localStorage.setItem('camisa11_cliente_endereco', end); } catch(e){} } }
   if (!modoAdmin) {
     const numeroLimpo = CONFIG.whatsappNumero.replace(/[^0-9]/g, '');
     window.open(`https://wa.me/${numeroLimpo}?text=${encodeURIComponent(msg)}`, '_blank');
@@ -3240,6 +3253,7 @@ async function salvarConfigLoja(){
 }
 
 // ---------- PIX NO CHECKOUT ----------
+function textoPagamento(v){ return v === 'pix' ? 'Pix' : v === 'dinheiro' ? 'Dinheiro' : 'no local'; }
 let pagamentoEscolhido = 'local';
 function atualizarPixCheckout(){
   const box = document.getElementById('campoPix');
@@ -3326,7 +3340,7 @@ function textoRotaWhats(p, destino){
   if (destino === 'caixa') {
     L.push('');
     L.push('💰 *TOTAL: ' + formatMoney(p.total || 0) + '*');
-    if (p.pagamento) L.push('💳 Pagamento: ' + (p.pagamento === 'pix' ? 'Pix' : 'no local'));
+    if (p.pagamento) L.push('💳 Pagamento: ' + textoPagamento(p.pagamento));
     if (p.obs) L.push('📝 Obs: ' + p.obs);
     if (p.endereco) L.push('📍 ' + p.endereco);
   }
@@ -3457,7 +3471,7 @@ function textoComandaRota(p, destino){
   if (destino === 'caixa') {
     t += linha + '\n';
     t += '\x1B\x45\x01' + 'TOTAL: ' + formatMoney(p.total || 0) + '\n' + '\x1B\x45\x00';
-    if (p.pagamento) t += 'Pagto: ' + (p.pagamento === 'pix' ? 'PIX' : 'NO LOCAL') + '\n';
+    if (p.pagamento) t += 'Pagto: ' + textoPagamento(p.pagamento).toUpperCase() + '\n';
     if (p.endereco) t += 'End: ' + semAcento(p.endereco) + '\n';
   }
   t += (p.data || '') + ' ' + (p.hora || '') + '\n';
