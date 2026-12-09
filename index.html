@@ -802,7 +802,7 @@ main{padding:6px 16px 20px;max-width:640px;margin:0 auto;}
 <div class="admin-view" id="garcomView">
   <div class="admin-header">
     <h2 id="garcomNomeTitulo">🤝 Equipe</h2>
-    <button class="admin-btn" onclick="sairEquipe()"><i class="fa-solid fa-xmark"></i> Sair</button>
+    <button class="admin-btn" onclick="sairEquipe()"><i class="fa-solid fa-xmark"></i> Fechar</button>
   </div>
   <div class="admin-body">
     <div id="alertaContaGarcom"></div>
@@ -1083,7 +1083,7 @@ function renderTabs(){
 function renderMenu(){
   const container = document.getElementById('menuContainer');
   const termo = termoBusca.trim().toLowerCase();
-  const cats = categoriaAtiva === 'todos' ? CATEGORIAS : CATEGORIAS.filter(c => c.id === categoriaAtiva);
+  const cats = (categoriaAtiva === 'todos' || termo) ? CATEGORIAS : CATEGORIAS.filter(c => c.id === categoriaAtiva);
   let html = '';
   let totalEncontrados = 0;
 
@@ -1137,7 +1137,8 @@ function renderMenu(){
   });
 
   if (totalEncontrados === 0) {
-    html = `<div class="no-results"><i class="fa-solid fa-magnifying-glass" style="font-size:22px;display:block;margin-bottom:10px;"></i>Nada encontrado. Tenta buscar outro nome.</div>`;
+    const msgVazio = termo ? 'Nada encontrado para "' + termoBusca.trim() + '". Tenta buscar outro nome ou toca em "Tudo" para ver o cardápio completo.' : 'Nada encontrado. Tenta buscar outro nome.';
+    html = `<div class="no-results"><i class="fa-solid fa-magnifying-glass" style="font-size:22px;display:block;margin-bottom:10px;"></i>${msgVazio}</div>`;
   }
 
   container.innerHTML = html;
@@ -1271,6 +1272,7 @@ function popularMesas(){
   let html = '';
   for (let i = 1; i <= CONFIG.totalMesas; i++) html += `<option value="${i}">Mesa ${i}</option>`;
   sel.innerHTML = html;
+  sel.selectedIndex = -1;
 }
 
 function selecionarTipo(tipo){
@@ -1297,6 +1299,7 @@ async function enviarPedido(){
   if (modoAdmin && !nome) nome = tipoPedido === 'mesa' ? ('Mesa ' + document.getElementById('numeroMesa').value) : 'Balcão';
   if (!modoAdmin && !nome) { showToast('Digita seu nome pra gente identificar o pedido'); return; }
   if (!tipoPedido) { showToast('Escolhe: retirada, entrega ou mesa'); return; }
+  if (tipoPedido === 'mesa' && !modoAdmin && !document.getElementById('numeroMesa').value) { showToast('Escolhe a mesa'); return; }
   if (tipoPedido === 'mesa' && !modoAdmin) {
     const okSenha = await verificarSenhaMesa();
     if (!okSenha) return;
@@ -1398,7 +1401,7 @@ async function enviarPedido(){
     showToast('Pedido salvo! Apareceu no painel do admin 👍');
     entrarAdmin();
   } else {
-    showToast('Pedido enviado! Confirma no WhatsApp 👍');
+    showToast('Pedido recebido! Confirma no WhatsApp 👍');
   }
 }
 
@@ -1495,6 +1498,15 @@ function mudarStatusPedido(key, status){
   try { fbRef.child(key).update({ status: status }); } catch(e){}
 }
 
+async function cancelarPedido(key){
+  const p = pedidosAdmin.find(x => x._key === key);
+  if (!p || p.status === 'cancelado') return;
+  const ok = await pedirConfirmacao('Cancelar pedido', 'Cancelar o pedido #' + (p.num || '') + ' (' + (p.nome || '') + ')' + (p.status === 'entregue' ? ' - ele já foi entregue' : '') + '? Ele sai da lista de hoje e das vendas.', 'Sim, cancelar');
+  if (!ok) return;
+  mudarStatusPedido(key, 'cancelado');
+  showToast('Pedido #' + (p.num || '') + ' cancelado');
+}
+
 function renderAdmin(){
   const lista = document.getElementById('adminLista');
   if (!lista) return;
@@ -1530,12 +1542,12 @@ function renderAdmin(){
       '<button class="btn-mini" onclick="imprimirPedidoPorChave(\'' + p._key + '\')">🖨️ Imprimir</button>' +
       (dividirPedido(p).espetos.length ? '<button class="btn-mini" onclick="imprimirRotaPorChave(\'' + p._key + '\',\'churrasqueiro\')">🖨️ Grill</button>' : '') +
       (dividirPedido(p).marmitas.length ? '<button class="btn-mini" onclick="imprimirRotaPorChave(\'' + p._key + '\',\'cozinha\')">🖨️ Cozinha</button>' : '') +
-      ((p.status !== 'cancelado' && p.status !== 'entregue') ? '<button class="btn-mini" onclick="mudarStatusPedido(\'' + p._key + '\',\'cancelado\')">Cancelar</button>' : '') +
+      ((p.status !== 'cancelado') ? '<button class="btn-mini" onclick="cancelarPedido(\'' + p._key + '\')">Cancelar</button>' : '') +
       '</div>' +
       '<div class="pedido-acoes"><span style="font-size:11.5px;color:var(--ash);align-self:center;">WhatsApp:</span>' +
-      (dividirPedido(p).espetos.length ? '<button class="btn-mini" onclick="enviarRotaWhats(\'' + p._key + '\',\'churrasqueiro\')">🥩 Churrasq.</button>' : '') +
-      (dividirPedido(p).marmitas.length ? '<button class="btn-mini" onclick="enviarRotaWhats(\'' + p._key + '\',\'cozinha\')">🍲 Cozinha</button>' : '') +
-      '<button class="btn-mini" onclick="enviarRotaWhats(\'' + p._key + '\',\'caixa\')">💰 Caixa</button>' +
+      (dividirPedido(p).espetos.length ? '<button class="btn-mini"' + estiloBotaoRota('churrasqueiro') + ' onclick="enviarRotaWhats(\'' + p._key + '\',\'churrasqueiro\')">🥩 Churrasq.</button>' : '') +
+      (dividirPedido(p).marmitas.length ? '<button class="btn-mini"' + estiloBotaoRota('cozinha') + ' onclick="enviarRotaWhats(\'' + p._key + '\',\'cozinha\')">🍲 Cozinha</button>' : '') +
+      '<button class="btn-mini"' + estiloBotaoRota('caixa') + ' onclick="enviarRotaWhats(\'' + p._key + '\',\'caixa\')">💰 Caixa</button>' +
       '</div></div>';
   }).join('');
 }
@@ -2238,6 +2250,7 @@ async function atualizarOcupacaoMesas(){
     sel.innerHTML = html;
     if (atual) sel.value = atual;
     else if (sess.mesa) sel.value = sess.mesa;
+    else { for (let i = 1; i <= CONFIG.totalMesas; i++) { if (!ocupadas[String(i)]) { sel.value = String(i); break; } } }
   } catch(e){}
 }
 
@@ -2346,15 +2359,25 @@ async function pedirConta(){
 }
 
 // ---------- MESAS NO ADMIN ----------
+function mesaFechadaLimpaSessao(n){
+  const sess = sessaoMesaLocal();
+  const m = mesasState[n];
+  if (sess.mesa && String(sess.mesa) === String(n) && m && m.fechada && m.data === hojeStr()) {
+    try { localStorage.removeItem('camisa11_mesa'); } catch(e){}
+    atualizarChipMesa();
+  }
+}
+
 function iniciarEscutaMesas(){
   const ref = getMesasRef();
   if (!ref || ref._c11ouvindo) return;
   ref._c11ouvindo = true;
-  ref.on('child_added', snap => { mesasState[snap.key] = snap.val() || {}; renderMesasAdmin(); if (papelAtivo) renderEquipe(); });
+  ref.on('child_added', snap => { mesasState[snap.key] = snap.val() || {}; mesaFechadaLimpaSessao(snap.key); renderMesasAdmin(); if (papelAtivo) renderEquipe(); });
   ref.on('child_changed', snap => {
     const antes = mesasState[snap.key] || {};
     mesasState[snap.key] = snap.val() || {};
-    if (mesasState[snap.key].contaPedida && !antes.contaPedida) {
+    mesaFechadaLimpaSessao(snap.key);
+    if (mesasState[snap.key].contaPedida && !antes.contaPedida && (adminLogado || papelAtivo)) {
       beepNovoPedido();
       showToast('🪑 Mesa ' + snap.key + ' pediu a conta!');
     }
@@ -2435,6 +2458,11 @@ async function fecharMesa(n){
   const ref = getMesasRef();
   const hoje = hojeStr();
   const pedidosMesa = pedidosAdmin.filter(p => p.data === hoje && p.tipo === 'mesa' && String(p.mesa) === String(n) && p.status !== 'cancelado' && p.status !== 'entregue');
+  const totalMesaFechar = pedidosAdmin.filter(p => p.data === hoje && p.tipo === 'mesa' && String(p.mesa) === String(n) && p.status !== 'cancelado').reduce((s, p) => s + (p.total || 0), 0);
+  const pagoMesaFechar = (mesasState[n] && mesasState[n].pagamentos) ? Object.values(mesasState[n].pagamentos).reduce((s, x) => s + (Number(x.valor) || 0), 0) : 0;
+  const faltaMesaFechar = Math.max(0, totalMesaFechar - pagoMesaFechar);
+  const okFechar = await pedirConfirmacao('Fechar a Mesa ' + n + '?', faltaMesaFechar > 0.005 ? 'Ainda falta ' + formatMoney(faltaMesaFechar) + ' para pagar nesta mesa. Fechar mesmo assim?' : 'A conta está paga. Fechar a mesa e liberar para o próximo cliente?', 'Sim, fechar mesa');
+  if (!okFechar) return;
   try {
     if (ref) await ref.child(n).set({ data: hoje, fechada: true, fechadaEm: Date.now() });
     if (initFirebase()) {
@@ -2774,6 +2802,11 @@ function enviarRotaWhats(key, destino){
   const limpo = String(num || '').replace(/[^0-9]/g, '');
   if (!limpo) { showToast('Cadastra o WhatsApp na aba Config do admin'); mostrarAbaAdmin('config'); return; }
   window.open('https://wa.me/' + limpo + '?text=' + encodeURIComponent(textoRotaWhats(p, destino)), '_blank');
+}
+
+function estiloBotaoRota(destino){
+  const num = destino === 'churrasqueiro' ? configLoja.waChurrasqueiro : destino === 'cozinha' ? configLoja.waCozinha : configLoja.waCaixa;
+  return String(num || '').replace(/[^0-9]/g, '') ? '' : ' style="opacity:.45" title="WhatsApp não cadastrado"';
 }
 
 // ---------- 3 IMPRESSORAS BLUETOOTH ----------
@@ -3250,6 +3283,14 @@ async function entregarPedidoGarcom(key){
   if (!p || !garcomLogado) return;
   if (p.status === 'entregue') return;
   if (p.garcom && p.garcom !== garcomLogado) { showToast('Está com o garçom ' + p.garcom); return; }
+  const partesEntrega = dividirPedido(p);
+  const faltaCozinha = partesEntrega.marmitas.length > 0 && !p.cozinhaPronto;
+  const faltaChurras = partesEntrega.espetos.length > 0 && !p.churrasqueiroPronto;
+  if (faltaCozinha || faltaChurras) {
+    const quemFalta = (faltaCozinha && faltaChurras) ? 'a cozinha e o churrasqueiro' : faltaCozinha ? 'a cozinha' : 'o churrasqueiro';
+    const okEntregar = await pedirConfirmacao('Entregar antes de ficar pronto?', 'Ainda falta ' + quemFalta + ' marcar como pronto neste pedido. Quer entregar mesmo assim?');
+    if (!okEntregar) return;
+  }
   p.status = 'entregue'; p.garcom = garcomLogado; p.entreguePor = garcomLogado; p.entregueEm = Date.now();
   renderGarcom(); renderAdmin();
   try { await fbRef.child(key).update({ status: 'entregue', garcom: garcomLogado, entreguePor: garcomLogado, entregueEm: Date.now() }); } catch(e){}
@@ -3341,6 +3382,7 @@ document.getElementById('confirmarEscolhaBtn').addEventListener('click', confirm
 document.getElementById('searchInput').addEventListener('input', e => { termoBusca = e.target.value; renderMenu(); });
 
 popularMesas();
+iniciarEscutaMesas();
 lerParametrosUrl();
 carregarCardapioFirebase();
 carregarConfigLoja();
