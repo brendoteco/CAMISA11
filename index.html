@@ -64,9 +64,9 @@ document.addEventListener('DOMContentLoaded',function(){enviarFila();
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
 <title>Camisa 11 Smoke & Grill - Cardápio Digital</title>
-<!-- CAMISA11-VERSAO: 2026-12-22-beneficios-loja-reserva -->
+<!-- CAMISA11-VERSAO: 2026-12-22-umtoque-trocar-espeto -->
 <script>/*AUDITORIA-16-12 auto-update + toque cedo (camisa11)*/
-(function(){var VERSAO_ATUAL='2026-12-22-beneficios-loja-reserva';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
+(function(){var VERSAO_ATUAL='2026-12-22-umtoque-trocar-espeto';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
 window.__filaToqueCedo=[];window.__toqueCedoPronto=false;
 ['abrirSenhaAdmin','abrirEquipe','abrirQrCardapio','fecharQrCardapio','abrirMinhaConta','abrirMeuPedido','irParaCardapio','irParaAdicionarPessoa','trocarIdentidade','confirmarSenhaAdmin','fecharSenhaAdmin','abrirCart','fecharCart','abrirCheckout','enviarPedido'].forEach(function(n){window[n]=function(){window.__filaToqueCedo.push([n,[].slice.call(arguments)])}});
 function editando(){try{return !!document.querySelector('.overlay.show,.admin-view.show')||!!document.querySelector('input:focus,textarea:focus,select:focus')}catch(e){return false}}
@@ -7266,6 +7266,14 @@ try { iniciarPresencaCliente(); } catch(e){}
 .c11b-umtoque{margin:12px 14px 0;padding:12px;border:1px solid var(--ember,#ff5a1f);border-radius:14px;background:var(--surface);color:var(--cream)}
 .c11b-umtoque button{width:100%;background:var(--ember,#ff5a1f);color:#fff;border:0;border-radius:12px;padding:13px;font-weight:900;font-size:15px;cursor:pointer}
 .c11b-umtoque .sub{font-size:12.5px;color:var(--ash);margin-top:7px;text-align:center}
+.c11b-umtoque .trocar{margin-top:8px;background:transparent;color:var(--cream);border:1px solid var(--line);font-size:13.5px;padding:11px}
+.c11b-opcao{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface-2);color:var(--cream);border-radius:12px;padding:12px 14px;margin-bottom:8px;font-size:15px;font-weight:700;cursor:pointer;box-sizing:border-box}
+.c11b-opcao.sel{border-color:var(--ember,#ff5a1f);background:rgba(255,90,31,.14)}
+.c11b-opcao .bolinha{width:18px;height:18px;border-radius:50%;border:2px solid var(--ash);flex:0 0 auto;box-sizing:border-box}
+.c11b-opcao.sel .bolinha{border-color:var(--ember,#ff5a1f);background:var(--ember,#ff5a1f);box-shadow:inset 0 0 0 3px var(--surface,#1c1c1c)}
+.c11b-check{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:8px;cursor:pointer;font-size:15px}
+.c11b-check input{width:20px;height:20px;accent-color:var(--ember,#ff5a1f)}
+.c11b-editar-jantinha{display:inline-block;margin-top:7px;background:transparent;border:1px solid var(--line);color:var(--cream);border-radius:999px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer}
 .c11b-detalhes{display:inline-block;margin-top:6px;background:transparent;border:1px solid var(--line);color:var(--cream);border-radius:999px;padding:4px 12px;font-size:12px;font-weight:700;cursor:pointer}
 .c11b-modal{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:flex-end;justify-content:center;z-index:9999}
 .c11b-modal.show{display:flex}
@@ -7375,16 +7383,120 @@ function atualizarUmToque(){
   var c=comboUmToque(); if(!c){el.style.display='none';return}
   el.style.display='';
   el.innerHTML='<button type="button" onclick="c11bUmToque()">⚡ Pedir em 1 toque — '+formatMoney(c.total)+'</button>'+
-    '<div class="sub">'+esc(c.jantinha.nome)+' (espetinho: '+esc(c.espeto.nome)+') + '+esc(c.bebida.nome)+' · confira e troque na sacola se quiser</div>';
+    '<div class="sub">'+esc(c.jantinha.nome)+' (espetinho: '+esc(c.espeto.nome)+') + '+esc(c.bebida.nome)+'</div>'+
+    '<button type="button" class="trocar" onclick="c11bAbrirUmToqueCustom()">✏️ Trocar o espeto ou tirar ingredientes</button>';
 }
 window.c11bUmToque=function(){
   var c=comboUmToque(); if(!c)return;
   if(!lojaAbertaAgora()){c11bAbrirReserva();return}
-  adicionarOuIncrementar(c.jantinha.id+'-'+c.espeto.id,c.jantinha.id,c.jantinha.nome+' (espetinho: '+c.espeto.nome+')',c.jantinha.preco,1);
+  adicionarOuIncrementar(cartIdJantinha(c.jantinha,c.espeto,[]),c.jantinha.id,nomeJantinha(c.jantinha,c.espeto,[]),c.jantinha.preco,1);
   adicionarOuIncrementar(String(c.bebida.id),c.bebida.id,c.bebida.nome,c.bebida.preco,1);
   renderMenu(); atualizarFab(); abrirCart();
   showToast('⚡ Na sacola! Confira e finalize.');
 };
+
+/* ---------- 1 toque: trocar espeto / tirar ingredientes da jantinha ---------- */
+var umToqueSel=null;
+function acompanhamentos(){return (typeof ACOMPANHAMENTOS_MARMITA!=='undefined'&&Array.isArray(ACOMPANHAMENTOS_MARMITA))?ACOMPANHAMENTOS_MARMITA:[]}
+function opcoesEspetoUmToque(incluirId){
+  return CARDAPIO.filter(function(i){return i.categoria==='tradicionais'&&(itemAtivo(i)||i.id===incluirId)});
+}
+function nomeJantinha(item,espeto,removidos){
+  return item.nome+' (espetinho: '+espeto.nome+')'+(removidos&&removidos.length?' (sem '+removidos.join(', sem ')+')':'');
+}
+function cartIdJantinha(item,espeto,removidos){
+  var lista=acompanhamentos();
+  var sem=(removidos&&removidos.length)?'-sem-'+removidos.map(function(r){return lista.indexOf(r)}).join(''):'';
+  return item.id+'-'+espeto.id+sem;
+}
+function renderUmToqueCustom(){
+  if(!umToqueSel)return;
+  var c=comboUmToque(); if(!c)return;
+  var item=umToqueSel.item||c.jantinha;
+  var espetos=opcoesEspetoUmToque(umToqueSel.espetoId);
+  var m=modal('c11bUmToqueModal');
+  m.innerHTML='<div class="c11b-sheet"><button type="button" class="c11b-fechar" onclick="document.getElementById(\'c11bUmToqueModal\').classList.remove(\'show\')">✕</button>'+
+    '<h2>✏️ Monte sua jantinha</h2>'+
+    '<p style="font-size:13.5px;color:var(--ash)">'+esc(item.nome)+(umToqueSel.modo==='combo'?' + '+esc(c.bebida.nome)+' — <b>'+formatMoney(c.total)+'</b>':'')+'. O valor não muda ao trocar o espetinho tradicional.</p>'+
+    '<div style="font-weight:800;font-size:14px;margin:14px 0 8px">🍖 Qual espetinho vai?</div>'+
+    espetos.map(function(e){return '<button type="button" class="c11b-opcao'+(e.id===umToqueSel.espetoId?' sel':'')+'" onclick="c11bEscolherEspetoUmToque('+e.id+')"><span class="bolinha"></span>'+esc(e.nome)+'</button>'}).join('')+
+    '<div style="font-weight:800;font-size:14px;margin:16px 0 4px">🍲 Ingredientes da jantinha</div>'+
+    '<p style="font-size:12.5px;color:var(--ash);margin:0 0 10px">Desmarca o que você não quer no prato.</p>'+
+    acompanhamentos().map(function(a,idx){
+      var fora=umToqueSel.removidos.indexOf(a)>=0;
+      return '<label class="c11b-check"><input type="checkbox" '+(fora?'':'checked')+' onchange="c11bAlternarIngredienteUmToque('+idx+')"><span>'+esc(a)+(fora?' <small style="color:var(--ash)">(sem)</small>':'')+'</span></label>';
+    }).join('')+
+    '<button type="button" class="c11b-btn" style="width:100%;padding:14px;font-size:15px;margin-top:10px" onclick="c11bConfirmarUmToqueCustom()">'+(umToqueSel.modo==='editar'?'✅ Salvar troca':'⚡ Adicionar à sacola — '+formatMoney(c.total))+'</button></div>';
+  m.classList.add('show');
+}
+window.c11bAbrirUmToqueCustom=function(){
+  var c=comboUmToque(); if(!c)return;
+  if(!lojaAbertaAgora()){c11bAbrirReserva();return}
+  umToqueSel={modo:'combo',item:c.jantinha,espetoId:c.espeto.id,removidos:[],cartId:''};
+  renderUmToqueCustom();
+};
+window.c11bEscolherEspetoUmToque=function(id){if(!umToqueSel)return;umToqueSel.espetoId=id;renderUmToqueCustom()};
+window.c11bAlternarIngredienteUmToque=function(idx){
+  if(!umToqueSel)return;
+  var nome=acompanhamentos()[idx]; if(!nome)return;
+  var i=umToqueSel.removidos.indexOf(nome);
+  if(i>=0)umToqueSel.removidos.splice(i,1); else umToqueSel.removidos.push(nome);
+  umToqueSel.removidos.sort(function(a,b){return acompanhamentos().indexOf(a)-acompanhamentos().indexOf(b)});
+  renderUmToqueCustom();
+};
+window.c11bConfirmarUmToqueCustom=function(){
+  if(!umToqueSel)return;
+  var c=comboUmToque(); if(!c)return;
+  var item=umToqueSel.item||c.jantinha;
+  var espeto=CARDAPIO.find(function(i){return i.id===umToqueSel.espetoId});
+  if(!espeto){showToast('Escolhe qual espetinho vai na jantinha 🙂');return}
+  var removidos=umToqueSel.removidos.slice();
+  var novoId=cartIdJantinha(item,espeto,removidos);
+  var novoNome=nomeJantinha(item,espeto,removidos);
+  var modo=umToqueSel.modo, antigoId=umToqueSel.cartId;
+  var m=document.getElementById('c11bUmToqueModal'); if(m)m.classList.remove('show');
+  umToqueSel=null;
+  if(modo==='editar'){
+    if(novoId!==antigoId){
+      ajustarPorCartId(antigoId,-1);
+      adicionarOuIncrementar(novoId,item.id,novoNome,item.preco,1);
+    }
+    renderMenu(); atualizarFab(); renderCart(); abrirCart();
+    showToast('✅ Jantinha atualizada!');
+    return;
+  }
+  adicionarOuIncrementar(novoId,item.id,novoNome,item.preco,1);
+  adicionarOuIncrementar(String(c.bebida.id),c.bebida.id,c.bebida.nome,c.bebida.preco,1);
+  renderMenu(); atualizarFab(); abrirCart();
+  showToast('⚡ Na sacola! Confira e finalize.');
+};
+/* editar a jantinha já na sacola (troca 1 unidade, sem mexer no resto) */
+window.c11bEditarJantinhaCart=function(cartId){
+  var linha=(typeof cart!=='undefined'&&Array.isArray(cart))?cart.find(function(i){return i.cartId===cartId}):null;
+  var baseId=linha?linha.baseId:Number(String(cartId).split('-')[0]);
+  var item=CARDAPIO.find(function(i){return i.id===baseId});
+  if(!item||!item.escolherEspeto)return;
+  var partes=String(cartId).split('-');
+  var espetoId=Number(partes[1])||(comboUmToque()||{}).espeto&&comboUmToque().espeto.id;
+  var removidos=[];
+  var semIdx=partes.indexOf('sem');
+  if(semIdx>=0&&partes[semIdx+1])partes[semIdx+1].split('').forEach(function(d){var a=acompanhamentos()[Number(d)];if(a)removidos.push(a)});
+  umToqueSel={modo:'editar',item:item,espetoId:espetoId,removidos:removidos,cartId:cartId};
+  renderUmToqueCustom();
+};
+function botoesEditarJantinhaCart(){
+  if(typeof cart==='undefined'||!Array.isArray(cart))return;
+  document.querySelectorAll('#cartBody .cart-line').forEach(function(linhaEl,idx){
+    if(linhaEl.querySelector('.c11b-editar-jantinha'))return;
+    var linha=cart[idx]; if(!linha)return;
+    var item=CARDAPIO.find(function(i){return i.id===linha.baseId});
+    if(!item||!item.escolherEspeto)return;
+    var b=document.createElement('button'); b.type='button'; b.className='c11b-editar-jantinha';
+    b.textContent='✏️ Trocar espeto / tirar ingredientes';
+    b.onclick=function(){c11bEditarJantinhaCart(linha.cartId)};
+    var info=linhaEl.querySelector('.cl-info'); if(info)info.appendChild(b);
+  });
+}
 
 /* ---------- instalar no topo ---------- */
 window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();promptInstalar=e;mostrarInstalar()});
@@ -7588,10 +7700,11 @@ document.addEventListener('click',function(e){
 try{var _renderMenu=renderMenu;renderMenu=function(){_renderMenu();try{botoesDetalhes();atualizarUmToque()}catch(e){}}}catch(e){}
 try{var _renderConfig=renderConfigLoja;renderConfigLoja=function(){_renderConfig();try{montarConfigLoja();renderConfigLojaC11()}catch(e){}}}catch(e){}
 try{var _atualizarPix=atualizarPixCheckout;atualizarPixCheckout=function(){_atualizarPix();try{atualizarStatus();atualizarUmToque()}catch(e){}}}catch(e){}
+try{var _renderCart=renderCart;renderCart=function(){_renderCart();try{botoesEditarJantinhaCart()}catch(e){}}}catch(e){}
 document.addEventListener('keydown',function(e){if(e.key==='Escape')document.querySelectorAll('.c11b-modal.show').forEach(function(m){m.classList.remove('show')})});
 setInterval(function(){try{atualizarStatus()}catch(e){}},30000);
 try{montarFaixas();mostrarInstalar();botoesDetalhes();escutarReservas()}catch(e){}
-window.__c11b={lojaCfg:lojaCfg,lojaAbertaAgora:lojaAbertaAgora,datasReserva:datasReserva,slotsDoDia:slotsDoDia,chaveSlot:chaveSlot,comboUmToque:comboUmToque,descricaoItem:descricaoItem};
+window.__c11b={lojaCfg:lojaCfg,lojaAbertaAgora:lojaAbertaAgora,datasReserva:datasReserva,slotsDoDia:slotsDoDia,chaveSlot:chaveSlot,comboUmToque:comboUmToque,descricaoItem:descricaoItem,opcoesEspetoUmToque:opcoesEspetoUmToque,nomeJantinha:nomeJantinha,cartIdJantinha:cartIdJantinha};
 })();
 </script>
 
