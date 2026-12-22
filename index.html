@@ -64,9 +64,9 @@ document.addEventListener('DOMContentLoaded',function(){enviarFila();
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
 <title>Camisa 11 Smoke & Grill - Cardápio Digital</title>
-<!-- CAMISA11-VERSAO: 2026-12-16-filas-admin-cozinha-churrasqueiro -->
+<!-- CAMISA11-VERSAO: 2026-12-22-beneficios-loja-reserva -->
 <script>/*AUDITORIA-16-12 auto-update + toque cedo (camisa11)*/
-(function(){var VERSAO_ATUAL='2026-12-16-filas-admin-cozinha-churrasqueiro';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
+(function(){var VERSAO_ATUAL='2026-12-22-beneficios-loja-reserva';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
 window.__filaToqueCedo=[];window.__toqueCedoPronto=false;
 ['abrirSenhaAdmin','abrirEquipe','abrirQrCardapio','fecharQrCardapio','abrirMinhaConta','abrirMeuPedido','irParaCardapio','irParaAdicionarPessoa','trocarIdentidade','confirmarSenhaAdmin','fecharSenhaAdmin','abrirCart','fecharCart','abrirCheckout','enviarPedido'].forEach(function(n){window[n]=function(){window.__filaToqueCedo.push([n,[].slice.call(arguments)])}});
 function editando(){try{return !!document.querySelector('.overlay.show,.admin-view.show')||!!document.querySelector('input:focus,textarea:focus,select:focus')}catch(e){return false}}
@@ -7255,5 +7255,345 @@ try { iniciarPresencaCliente(); } catch(e){}
         }
 </script>
 <script>/*AUDITORIA-16-12 replay toque cedo*/(function(){window.__toqueCedoPronto=true;var f=window.__filaToqueCedo||[];window.__filaToqueCedo=[];f.forEach(function(x){try{if(typeof window[x[0]]==='function')window[x[0]].apply(null,x[1])}catch(e){}});})();</script>
+<!-- CAMISA11 benefícios 22/12: Loja dias/horário + reserva, Instalar, Detalhes, 1 toque. Só acréscimo: cardápio/preços intactos. -->
+<style>
+.c11b-strip{display:flex;align-items:center;gap:10px;margin:10px 14px 0;padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--cream);font-size:13px;line-height:1.3}
+.c11b-strip .txt{flex:1}
+.c11b-btn{background:var(--ember,#ff5a1f);color:#fff;border:0;border-radius:10px;padding:8px 14px;font-weight:800;font-size:13px;cursor:pointer;white-space:nowrap}
+.c11b-btn.sec{background:var(--surface-2);color:var(--cream);border:1px solid var(--line)}
+.c11b-x{background:transparent;color:var(--ash);border:0;font-size:18px;padding:2px 4px;cursor:pointer}
+.c11b-fechado{border-color:#e5484d;background:rgba(229,72,77,.12)}
+.c11b-umtoque{margin:12px 14px 0;padding:12px;border:1px solid var(--ember,#ff5a1f);border-radius:14px;background:var(--surface);color:var(--cream)}
+.c11b-umtoque button{width:100%;background:var(--ember,#ff5a1f);color:#fff;border:0;border-radius:12px;padding:13px;font-weight:900;font-size:15px;cursor:pointer}
+.c11b-umtoque .sub{font-size:12.5px;color:var(--ash);margin-top:7px;text-align:center}
+.c11b-detalhes{display:inline-block;margin-top:6px;background:transparent;border:1px solid var(--line);color:var(--cream);border-radius:999px;padding:4px 12px;font-size:12px;font-weight:700;cursor:pointer}
+.c11b-modal{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:flex-end;justify-content:center;z-index:9999}
+.c11b-modal.show{display:flex}
+.c11b-sheet{background:var(--surface,#1c1c1c);color:var(--cream,#fff);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:20px 18px 26px}
+.c11b-sheet h2{margin:0 34px 8px 0;font-size:21px}
+.c11b-sheet .preco{font-size:20px;font-weight:900;margin:10px 0}
+.c11b-sheet p{font-size:15px;line-height:1.55;color:var(--cream)}
+.c11b-fechar{float:right;background:transparent;border:0;color:var(--ash);font-size:24px;cursor:pointer}
+.c11b-campo{margin:12px 0}.c11b-campo label{display:block;font-size:13px;font-weight:700;margin-bottom:6px;color:var(--ash)}
+.c11b-campo input,.c11b-campo select{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2);color:var(--cream);font-size:15px;box-sizing:border-box}
+.c11b-slots{display:flex;flex-wrap:wrap;gap:8px}
+.c11b-slot{border:1px solid var(--line);background:var(--surface-2);color:var(--cream);border-radius:10px;padding:10px 13px;font-weight:800;cursor:pointer}
+.c11b-slot.sel{border-color:var(--ember,#ff5a1f);background:var(--ember,#ff5a1f);color:#fff}
+.c11b-slot.ocupado{opacity:.45;cursor:not-allowed;text-decoration:line-through}
+.c11b-dias{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.c11b-dia{border:1px solid var(--line);background:var(--surface-2);color:var(--cream);border-radius:999px;padding:10px 14px;font-weight:800;cursor:pointer}
+.c11b-dia.on{border-color:#30a46c;background:rgba(48,164,108,.2)}
+.c11b-modos{display:flex;flex-direction:column;gap:8px;margin:8px 0}
+.c11b-modos button{text-align:left;border:1px solid var(--line);background:var(--surface-2);color:var(--cream);border-radius:12px;padding:12px 14px;font-weight:800;cursor:pointer}
+.c11b-modos button.on{border-color:var(--ember,#ff5a1f)}
+.c11b-reserva-linha{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;font-size:13.5px}
+</style>
+<script>
+(function(){
+'use strict';
+var DIAS_NOMES=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
+var DIAS_ORDEM=[1,2,3,4,5,6,0];
+var promptInstalar=null, slotsOcupados={}, reservasLista={}, reservaSel={data:'',hora:''};
+function esc(s){try{return escapeHtml(String(s==null?'':s))}catch(e){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}}
+function lojaCfg(){
+  var l=(typeof configLoja!=='undefined'&&configLoja&&configLoja.loja)||{};
+  return {modo:['automatico','aberta','fechada'].indexOf(l.modo)>=0?l.modo:'aberta',
+    dias:Array.isArray(l.dias)?l.dias.filter(function(d){return d>=0&&d<=6}):[],
+    abre:/^\d{2}:\d{2}$/.test(l.abre||'')?l.abre:'18:00',
+    fecha:/^\d{2}:\d{2}$/.test(l.fecha||'')?l.fecha:'23:30',
+    configurada:!!l.configurada};
+}
+function minutos(h){var p=String(h).split(':');return (+p[0])*60+(+p[1])}
+function lojaAbertaAgora(cfg,agora){
+  cfg=cfg||lojaCfg(); agora=agora||new Date();
+  if(cfg.modo==='aberta')return true;
+  if(cfg.modo==='fechada')return false;
+  if(cfg.dias.indexOf(agora.getDay())<0)return false;
+  var m=agora.getHours()*60+agora.getMinutes();
+  return m>=minutos(cfg.abre)&&m<minutos(cfg.fecha);
+}
+function diasTexto(cfg){return DIAS_ORDEM.filter(function(d){return cfg.dias.indexOf(d)>=0}).map(function(d){return DIAS_NOMES[d]}).join(', ')}
+function proximaAbertura(cfg,agora){
+  cfg=cfg||lojaCfg(); agora=agora||new Date();
+  if(cfg.modo!=='automatico'||!cfg.dias.length)return '';
+  for(var i=0;i<8;i++){var d=new Date(agora);d.setDate(d.getDate()+i);
+    if(cfg.dias.indexOf(d.getDay())<0)continue;
+    if(i===0&&agora.getHours()*60+agora.getMinutes()>=minutos(cfg.fecha))continue;
+    var quando=i===0?'hoje':(i===1?'amanhã':DIAS_NOMES[d.getDay()].toLowerCase());
+    return quando+' às '+cfg.abre;}
+  return '';
+}
+function datasReserva(cfg,agora){
+  cfg=cfg||lojaCfg(); agora=agora||new Date(); var out=[];
+  for(var i=0;i<21&&out.length<14;i++){var d=new Date(agora);d.setDate(d.getDate()+i);
+    if(cfg.modo==='automatico'&&cfg.dias.length&&cfg.dias.indexOf(d.getDay())<0)continue;
+    if(i===0&&cfg.modo==='automatico'&&agora.getHours()*60+agora.getMinutes()>=minutos(cfg.fecha))continue;
+    out.push(d);}
+  return out;
+}
+function slotsDoDia(cfg){
+  cfg=cfg||lojaCfg(); var out=[];
+  for(var m=minutos(cfg.abre);m+30<=minutos(cfg.fecha);m+=30)
+    out.push(String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'));
+  return out;
+}
+function chaveSlot(dataISO,hora){return dataISO+'_'+hora.replace(':','')}
+function dataISO(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function dataBR(iso){var p=iso.split('-');return p[2]+'/'+p[1]+'/'+p[0]}
+
+/* ---------- faixas no topo / status / 1 toque ---------- */
+function montarFaixas(){
+  var hero=document.querySelector('.hero'); if(!hero||document.getElementById('c11bStatus'))return;
+  var status=document.createElement('div'); status.id='c11bStatus'; status.className='c11b-strip';
+  hero.parentNode.insertBefore(status,hero.nextSibling);
+  var um=document.createElement('div'); um.id='c11bUmToque'; um.className='c11b-umtoque'; um.style.display='none';
+  var busca=document.querySelector('.search-wrap');
+  if(busca)busca.parentNode.insertBefore(um,busca); else status.parentNode.insertBefore(um,status.nextSibling);
+  atualizarStatus(); atualizarUmToque();
+}
+function atualizarStatus(){
+  var el=document.getElementById('c11bStatus'); if(!el)return;
+  var cfg=lojaCfg(), aberta=lojaAbertaAgora(cfg);
+  el.classList.toggle('c11b-fechado',!aberta);
+  var txt;
+  if(!cfg.configurada)txt='📅 Quer garantir sua mesa? Reserve dia e hora.';
+  else if(aberta)txt='🟢 <b>Aberto agora</b>'+(cfg.modo==='automatico'?' até '+cfg.fecha:'')+'. Pode pedir! 🎉';
+  else txt='🔴 <b>Fechado agora.</b>'+(proximaAbertura(cfg)?' Abre '+proximaAbertura(cfg)+'.':'')+' Reserve sua mesa:';
+  el.innerHTML='<div class="txt">'+txt+'</div><button type="button" class="c11b-btn" onclick="c11bAbrirReserva()">📅 Reservar mesa</button>';
+}
+function comboUmToque(){
+  if(typeof CARDAPIO==='undefined')return null;
+  var ativo=function(i){return i&&itemAtivo(i)};
+  var jantinha=CARDAPIO.find(function(i){return i.id===25&&ativo(i)})||CARDAPIO.find(function(i){return i.categoria==='jantinhas'&&i.escolherEspeto&&ativo(i)});
+  var espeto=CARDAPIO.find(function(i){return i.id===1&&ativo(i)})||CARDAPIO.find(function(i){return i.categoria==='tradicionais'&&ativo(i)});
+  var bebida=CARDAPIO.find(function(i){return i.id===42&&ativo(i)})||CARDAPIO.find(function(i){return i.categoria==='bebidas'&&ativo(i)&&!/cerveja|pinga|caipir|corona/i.test(i.nome)});
+  if(!jantinha||!espeto||!bebida)return null;
+  return {jantinha:jantinha,espeto:espeto,bebida:bebida,total:jantinha.preco+espeto.preco*0+bebida.preco};
+}
+function atualizarUmToque(){
+  var el=document.getElementById('c11bUmToque'); if(!el)return;
+  var c=comboUmToque(); if(!c){el.style.display='none';return}
+  el.style.display='';
+  el.innerHTML='<button type="button" onclick="c11bUmToque()">⚡ Pedir em 1 toque — '+formatMoney(c.total)+'</button>'+
+    '<div class="sub">'+esc(c.jantinha.nome)+' (espetinho: '+esc(c.espeto.nome)+') + '+esc(c.bebida.nome)+' · confira e troque na sacola se quiser</div>';
+}
+window.c11bUmToque=function(){
+  var c=comboUmToque(); if(!c)return;
+  if(!lojaAbertaAgora()){c11bAbrirReserva();return}
+  adicionarOuIncrementar(c.jantinha.id+'-'+c.espeto.id,c.jantinha.id,c.jantinha.nome+' (espetinho: '+c.espeto.nome+')',c.jantinha.preco,1);
+  adicionarOuIncrementar(String(c.bebida.id),c.bebida.id,c.bebida.nome,c.bebida.preco,1);
+  renderMenu(); atualizarFab(); abrirCart();
+  showToast('⚡ Na sacola! Confira e finalize.');
+};
+
+/* ---------- instalar no topo ---------- */
+window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();promptInstalar=e;mostrarInstalar()});
+function mostrarInstalar(){
+  if(document.getElementById('c11bInstalar'))return;
+  if(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)return;
+  if(sessionStorage.getItem('c11bInstalarFechado'))return;
+  var hero=document.querySelector('.hero'); if(!hero)return;
+  var d=document.createElement('div'); d.id='c11bInstalar'; d.className='c11b-strip';
+  d.innerHTML='<div class="txt">📲 <b>Guarde o CAMISA11 no celular</b> e peça mais rápido.'+
+    '<div id="c11bInstalarAjuda" style="display:none;margin-top:6px">No Chrome: toque em ⋮ e depois “Adicionar à tela inicial”. No iPhone: Compartilhar → “Adicionar à Tela de Início”.</div></div>'+
+    '<button type="button" class="c11b-btn" id="c11bBtnInstalar">Instalar</button>'+
+    '<button type="button" class="c11b-x" aria-label="Fechar" id="c11bFecharInstalar">✕</button>';
+  hero.parentNode.insertBefore(d,hero);
+  document.getElementById('c11bFecharInstalar').onclick=function(){sessionStorage.setItem('c11bInstalarFechado','1');d.remove()};
+  document.getElementById('c11bBtnInstalar').onclick=function(){
+    if(promptInstalar){promptInstalar.prompt();promptInstalar.userChoice.then(function(r){if(r.outcome==='accepted')d.remove();promptInstalar=null})}
+    else document.getElementById('c11bInstalarAjuda').style.display='block';
+  };
+}
+
+/* ---------- ver detalhes ---------- */
+function descricaoItem(item){
+  if(item.desc)return item.desc;
+  if(item.categoria==='jantinhas')return 'Prato completo com '+(typeof ACOMPANHAMENTOS_MARMITA!=='undefined'?ACOMPANHAMENTOS_MARMITA.join(', ').toLowerCase():'acompanhamentos')+(item.escolherEspeto?', acompanhado do espetinho tradicional que você escolher':'')+'.';
+  if(item.categoria==='tradicionais'||item.categoria==='especiais')return 'Espetinho de '+item.nome.toLowerCase()+' feito na brasa, na hora do pedido.';
+  if(item.categoria==='bebidas')return item.nome+' geladinha, para acompanhar seu espetinho.';
+  return item.nome+'.';
+}
+function modal(id){var m=document.getElementById(id);if(m)return m;
+  m=document.createElement('div');m.id=id;m.className='c11b-modal';
+  m.addEventListener('click',function(e){if(e.target===m)m.classList.remove('show')});
+  document.body.appendChild(m);return m}
+window.c11bDetalhes=function(id){
+  var item=CARDAPIO.find(function(i){return i.id===id}); if(!item)return;
+  var cat=(typeof CATEGORIAS!=='undefined'&&CATEGORIAS.find(function(c){return c.id===item.categoria}))||{};
+  var m=modal('c11bDetalhesModal');
+  m.innerHTML='<div class="c11b-sheet"><button type="button" class="c11b-fechar" onclick="document.getElementById(\'c11bDetalhesModal\').classList.remove(\'show\')">✕</button>'+
+    '<h2>'+esc(item.nome)+'</h2><div style="color:var(--ash);font-size:13px">'+esc(cat.nome||'')+'</div>'+
+    '<p>🍖 <b>O que vem:</b> '+esc(descricaoItem(item))+'</p>'+
+    '<div class="preco">'+formatMoney(item.preco)+'</div>'+
+    '<button type="button" class="c11b-btn" style="width:100%;padding:14px;font-size:15px" onclick="c11bAdicionarDetalhes('+item.id+')">➕ Adicionar à sacola</button></div>';
+  m.classList.add('show');
+};
+window.c11bAdicionarDetalhes=function(id){
+  var item=CARDAPIO.find(function(i){return i.id===id}); if(!item)return;
+  document.getElementById('c11bDetalhesModal').classList.remove('show');
+  if(item.escolherEspeto)abrirEscolhaEspeto(id); else ajustarSimples(id,1);
+};
+function botoesDetalhes(){
+  document.querySelectorAll('#menuContainer .item-card').forEach(function(card){
+    if(card.querySelector('.c11b-detalhes'))return;
+    var h=card.querySelector('h3'); if(!h)return;
+    var item=CARDAPIO.find(function(i){return i.nome===h.textContent.trim()}); if(!item)return;
+    var b=document.createElement('button'); b.type='button'; b.className='c11b-detalhes'; b.textContent='Ver detalhes';
+    b.onclick=function(){c11bDetalhes(item.id)};
+    var info=card.querySelector('.item-info'); if(info)info.appendChild(b);
+  });
+}
+
+/* ---------- reserva de mesa 🔒 ---------- */
+function refReservas(){try{if(!initFirebase())return null;return firebase.database().ref('camisa11/reservas')}catch(e){return null}}
+function refReservasLista(){try{if(!initFirebase())return null;return firebase.database().ref('camisa11/reservasLista')}catch(e){return null}}
+function escutarReservas(){
+  var r=refReservas(); if(r)r.on('value',function(s){slotsOcupados=s.val()||{};renderSlotsReserva();});
+  var l=refReservasLista(); if(l)l.on('value',function(s){reservasLista=s.val()||{};renderReservasAdmin();});
+}
+window.c11bAbrirReserva=function(){
+  var cfg=lojaCfg(), datas=datasReserva(cfg);
+  if(!datas.length){showToast('Sem dia aberto para reservar. Fala com a gente no WhatsApp!');return}
+  reservaSel={data:dataISO(datas[0]),hora:''};
+  var m=modal('c11bReservaModal');
+  m.innerHTML='<div class="c11b-sheet"><button type="button" class="c11b-fechar" onclick="document.getElementById(\'c11bReservaModal\').classList.remove(\'show\')">✕</button>'+
+    '<h2>📅 Reservar mesa</h2><p style="font-size:13.5px;color:var(--ash)">Escolha o dia e a hora. Horário com 🔒 já foi reservado por outra pessoa — 1 reserva por horário.</p>'+
+    '<div class="c11b-campo"><label>Seu nome</label><input id="c11bResNome" type="text" autocomplete="name" placeholder="Ex: Maria"></div>'+
+    '<div class="c11b-campo"><label>Seu WhatsApp (para confirmarmos)</label><input id="c11bResTel" type="tel" inputmode="tel" autocomplete="tel" placeholder="Ex: (61) 99999-9999"></div>'+
+    '<div class="c11b-campo"><label>Mesa (se já souber, 1 a 50)</label><input id="c11bResMesa" type="number" min="1" max="50" inputmode="numeric" placeholder="Opcional"></div>'+
+    '<div class="c11b-campo"><label>Dia</label><select id="c11bResDia">'+datas.map(function(d){return '<option value="'+dataISO(d)+'">'+DIAS_NOMES[d.getDay()]+' — '+dataBR(dataISO(d))+'</option>'}).join('')+'</select></div>'+
+    '<div class="c11b-campo"><label>Hora</label><div class="c11b-slots" id="c11bResSlots"></div></div>'+
+    '<button type="button" class="c11b-btn" style="width:100%;padding:14px;font-size:15px" onclick="c11bConfirmarReserva()">✅ Confirmar reserva</button></div>';
+  m.classList.add('show');
+  document.getElementById('c11bResDia').onchange=function(e){reservaSel.data=e.target.value;reservaSel.hora='';renderSlotsReserva()};
+  renderSlotsReserva();
+};
+function renderSlotsReserva(){
+  var box=document.getElementById('c11bResSlots'); if(!box)return;
+  var cfg=lojaCfg(), agora=new Date(), hoje=dataISO(agora);
+  box.innerHTML=slotsDoDia(cfg).map(function(h){
+    var ocup=!!slotsOcupados[chaveSlot(reservaSel.data,h)];
+    var passou=reservaSel.data===hoje&&minutos(h)<=agora.getHours()*60+agora.getMinutes();
+    if(ocup||passou)return '<button type="button" class="c11b-slot ocupado" disabled>'+h+(ocup?' 🔒':'')+'</button>';
+    return '<button type="button" class="c11b-slot'+(reservaSel.hora===h?' sel':'')+'" onclick="c11bEscolherHora(\''+h+'\')">'+h+'</button>';
+  }).join('')||'<span style="color:var(--ash);font-size:13px">Sem horários neste dia.</span>';
+}
+window.c11bEscolherHora=function(h){reservaSel.hora=h;renderSlotsReserva()};
+window.c11bConfirmarReserva=async function(){
+  var nome=(document.getElementById('c11bResNome').value||'').trim();
+  var tel=(document.getElementById('c11bResTel').value||'').trim();
+  var mesa=(document.getElementById('c11bResMesa').value||'').trim();
+  if(!nome){showToast('Coloca seu nome para reservar 🙂');return}
+  if(!reservaSel.hora){showToast('Escolhe a hora da reserva 🙂');return}
+  var r=refReservas(), l=refReservasLista();
+  if(!r||!l){showToast('Sem internet agora — tenta de novo em instantes.');return}
+  var chave=chaveSlot(reservaSel.data,reservaSel.hora);
+  try{
+    var res=await r.child(chave).transaction(function(cur){return cur?undefined:{nome:nome,criadoEm:Date.now()}});
+    if(!res.committed){showToast('Esse horário acabou de ser reservado 🔒 Escolhe outro.');renderSlotsReserva();return}
+    await l.push({nome:nome,telefone:tel,mesa:mesa,data:reservaSel.data,hora:reservaSel.hora,chave:chave,status:'reservada',criadoEm:Date.now()});
+    document.getElementById('c11bReservaModal').classList.remove('show');
+    showToast('✅ Mesa reservada: '+dataBR(reservaSel.data)+' às '+reservaSel.hora+'. Te esperamos!');
+  }catch(e){showToast('Não consegui reservar agora. Tenta de novo.')}
+};
+
+/* ---------- admin: Config > Loja ---------- */
+function montarConfigLoja(){
+  var wrap=document.getElementById('adminConfigWrap'); if(!wrap||document.getElementById('cfgSecLoja'))return;
+  var indice=wrap.querySelector('.cfg-indice');
+  if(indice){var b=document.createElement('button');b.type='button';b.textContent='🟢 Loja e reservas';
+    b.onclick=function(){try{irSecaoConfig('cfgSecLoja')}catch(e){document.getElementById('cfgSecLoja').scrollIntoView({behavior:'smooth'})}};
+    indice.insertBefore(b,indice.firstChild);}
+  var sec=document.createElement('div'); sec.id='cfgSecLoja';
+  var pix=document.getElementById('cfgSecPix');
+  if(pix&&pix.parentNode===wrap)wrap.insertBefore(sec,pix); else wrap.appendChild(sec);
+  renderConfigLojaC11();
+}
+function renderConfigLojaC11(){
+  var sec=document.getElementById('cfgSecLoja'); if(!sec)return;
+  var cfg=lojaCfg();
+  var modoBtn=function(m,rot){return '<button type="button" class="'+(cfg.modo===m?'on':'')+'" onclick="c11bLojaModo(\''+m+'\')">'+rot+'</button>'};
+  sec.innerHTML='<div class="cfg-secao">🟢 Loja — dias e horário</div>'+
+    '<p style="color:var(--ash);font-size:12.5px;line-height:1.5;margin-bottom:8px">No Automático, o cliente só pede nos dias/horário marcados; fechado, ele reserva mesa para outro dia/hora (🔒 1 por horário). Salva sozinho e vai para os outros celulares.</p>'+
+    '<div class="c11b-modos">'+
+      modoBtn('automatico','🕐 Automático (dias e horário abaixo)')+
+      modoBtn('aberta','🟢 Aberta agora (sempre, como hoje)')+
+      modoBtn('fechada','🔴 Fechada agora (só reserva)')+'</div>'+
+    '<div style="font-weight:800;font-size:13px;margin-top:10px">📅 Dias abertos no Automático</div>'+
+    '<div class="c11b-dias">'+DIAS_ORDEM.map(function(d){return '<button type="button" class="c11b-dia'+(cfg.dias.indexOf(d)>=0?' on':'')+'" onclick="c11bLojaDia('+d+')">'+(cfg.dias.indexOf(d)>=0?'✅ ':'')+DIAS_NOMES[d]+'</button>'}).join('')+'</div>'+
+    '<div style="display:flex;gap:10px"><div class="c11b-campo" style="flex:1"><label>Abre às</label><input id="c11bLojaAbre" type="time" value="'+cfg.abre+'" onchange="c11bLojaHora()"></div>'+
+    '<div class="c11b-campo" style="flex:1"><label>Fecha às</label><input id="c11bLojaFecha" type="time" value="'+cfg.fecha+'" onchange="c11bLojaHora()"></div></div>'+
+    '<div style="font-size:13px;color:var(--ash)">'+(cfg.modo==='automatico'
+      ?(cfg.dias.length?'Automático abre: <b>'+esc(diasTexto(cfg))+'</b>, das '+cfg.abre+' às '+cfg.fecha+'. Agora está <b>'+(lojaAbertaAgora(cfg)?'🟢 aberto':'🔴 fechado')+'</b>.':'⚠️ Marque pelo menos um dia para o Automático funcionar.')
+      :cfg.modo==='aberta'?'Agora: 🟢 aberto sempre (marque os dias e toque em Automático quando quiser ligar o horário).':'Agora: 🔴 fechado — cliente só reserva mesa.')+'</div>'+
+    '<div style="font-weight:800;font-size:14px;margin:16px 0 8px">📅 Reservas de mesa</div><div id="c11bReservasAdmin"></div>';
+  renderReservasAdmin();
+}
+function salvarLoja(cfg){
+  configLoja.loja={modo:cfg.modo,dias:cfg.dias,abre:cfg.abre,fecha:cfg.fecha,configurada:true};
+  try{localStorage.setItem('camisa11_config',JSON.stringify(configLoja))}catch(e){}
+  try{agendarAutoSalvarConfig()}catch(e){}
+  atualizarStatus(); renderConfigLojaC11();
+}
+window.c11bLojaModo=function(m){var cfg=lojaCfg();
+  if(m==='automatico'&&!cfg.dias.length){showToast('Marque primeiro os dias abertos 🙂');return}
+  cfg.modo=m;salvarLoja(cfg);showToast('Loja: '+(m==='automatico'?'Automático 🕐':m==='aberta'?'Aberta agora 🟢':'Fechada agora 🔴'))};
+window.c11bLojaDia=function(d){var cfg=lojaCfg();var i=cfg.dias.indexOf(d);
+  if(i>=0){if(cfg.modo==='automatico'&&cfg.dias.length===1){showToast('Deixe pelo menos um dia aberto 🙂');return}cfg.dias.splice(i,1)}
+  else cfg.dias.push(d);
+  salvarLoja(cfg)};
+window.c11bLojaHora=function(){
+  var cfg=lojaCfg();
+  var abre=document.getElementById('c11bLojaAbre').value, fecha=document.getElementById('c11bLojaFecha').value;
+  if(!abre||!fecha)return;
+  if(minutos(fecha)<=minutos(abre)){showToast('Fecha precisa ser depois do abre (mesmo dia) 🙂');renderConfigLojaC11();return}
+  cfg.abre=abre;cfg.fecha=fecha;salvarLoja(cfg)};
+function renderReservasAdmin(){
+  var box=document.getElementById('c11bReservasAdmin'); if(!box)return;
+  var hoje=dataISO(new Date());
+  var lista=Object.keys(reservasLista).map(function(id){var r=reservasLista[id];r._id=id;return r})
+    .filter(function(r){return r.status!=='cancelada'&&r.data>=hoje})
+    .sort(function(a,b){return (a.data+a.hora).localeCompare(b.data+b.hora)});
+  box.innerHTML=lista.length?lista.map(function(r){
+    return '<div class="c11b-reserva-linha"><div style="flex:1"><b>'+dataBR(r.data)+' às '+esc(r.hora)+'</b> — '+esc(r.nome)+
+      (r.mesa?' · Mesa '+esc(r.mesa):'')+(r.telefone?'<br><small style="color:var(--ash)">'+esc(r.telefone)+'</small>':'')+'</div>'+
+      (r.telefone?'<a class="c11b-btn sec" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/'+String(r.telefone).replace(/\D/g,'').replace(/^(\d{10,11})$/,'55$1')+'">💬</a>':'')+
+      '<button type="button" class="c11b-btn sec" onclick="c11bCancelarReserva(\''+r._id+'\')">Cancelar</button></div>';
+  }).join(''):'<div style="color:var(--ash);font-size:13px">Nenhuma reserva por vir.</div>';
+}
+window.c11bCancelarReserva=async function(id){
+  var r=reservasLista[id]; if(!r)return;
+  try{
+    var slots=refReservas(), lista=refReservasLista();
+    if(slots&&r.chave)await slots.child(r.chave).remove();
+    if(lista)await lista.child(id).update({status:'cancelada',canceladaEm:Date.now()});
+    showToast('Reserva cancelada — horário liberado ✅');
+  }catch(e){showToast('Não consegui cancelar agora.')}
+};
+
+/* ---------- fechado: pedido vira reserva (admin/equipe não trava) ---------- */
+document.addEventListener('click',function(e){
+  var btn=e.target&&e.target.closest?e.target.closest('#enviarPedidoBtn'):null;
+  if(!btn)return;
+  if(typeof adminLogado!=='undefined'&&adminLogado)return;
+  if(typeof garcomLogado!=='undefined'&&garcomLogado)return;
+  if(lojaAbertaAgora())return;
+  e.preventDefault();e.stopImmediatePropagation();e.stopPropagation();
+  showToast('🔴 Estamos fechados agora — reserve sua mesa para o próximo dia aberto 🙂');
+  c11bAbrirReserva();
+},true);
+
+/* ---------- ganchos nos renders existentes (sem alterar o original) ---------- */
+try{var _renderMenu=renderMenu;renderMenu=function(){_renderMenu();try{botoesDetalhes();atualizarUmToque()}catch(e){}}}catch(e){}
+try{var _renderConfig=renderConfigLoja;renderConfigLoja=function(){_renderConfig();try{montarConfigLoja();renderConfigLojaC11()}catch(e){}}}catch(e){}
+try{var _atualizarPix=atualizarPixCheckout;atualizarPixCheckout=function(){_atualizarPix();try{atualizarStatus();atualizarUmToque()}catch(e){}}}catch(e){}
+document.addEventListener('keydown',function(e){if(e.key==='Escape')document.querySelectorAll('.c11b-modal.show').forEach(function(m){m.classList.remove('show')})});
+setInterval(function(){try{atualizarStatus()}catch(e){}},30000);
+try{montarFaixas();mostrarInstalar();botoesDetalhes();escutarReservas()}catch(e){}
+window.__c11b={lojaCfg:lojaCfg,lojaAbertaAgora:lojaAbertaAgora,datasReserva:datasReserva,slotsDoDia:slotsDoDia,chaveSlot:chaveSlot,comboUmToque:comboUmToque,descricaoItem:descricaoItem};
+})();
+</script>
+
 </body>
 </html>
