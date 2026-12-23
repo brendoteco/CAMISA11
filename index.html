@@ -64,9 +64,9 @@ document.addEventListener('DOMContentLoaded',function(){enviarFila();
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
 <title>Camisa 11 Smoke & Grill - Cardápio Digital</title>
-<!-- CAMISA11-VERSAO: 2026-12-22-cancelar-pedir-conta -->
+<!-- CAMISA11-VERSAO: 2026-12-22-pedido-todo-mesa -->
 <script>/*AUDITORIA-16-12 auto-update + toque cedo (camisa11)*/
-(function(){var VERSAO_ATUAL='2026-12-22-cancelar-pedir-conta';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
+(function(){var VERSAO_ATUAL='2026-12-22-pedido-todo-mesa';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
 window.__filaToqueCedo=[];window.__toqueCedoPronto=false;
 ['abrirSenhaAdmin','abrirEquipe','abrirQrCardapio','fecharQrCardapio','abrirMinhaConta','abrirMeuPedido','irParaCardapio','irParaAdicionarPessoa','trocarIdentidade','confirmarSenhaAdmin','fecharSenhaAdmin','abrirCart','fecharCart','abrirCheckout','enviarPedido'].forEach(function(n){window[n]=function(){window.__filaToqueCedo.push([n,[].slice.call(arguments)])}});
 function editando(){try{return !!document.querySelector('.overlay.show,.admin-view.show')||!!document.querySelector('input:focus,textarea:focus,select:focus')}catch(e){return false}}
@@ -3975,21 +3975,34 @@ function atualizarVistasCliente(){
   if (document.getElementById('pedidoMesaOverlay') && document.getElementById('pedidoMesaOverlay').classList.contains('show') && window._pedidoMesaAtual) renderPedidoMesa();
   atualizarMesaFab();
 }
-// ---------- HISTÓRICO DO CLIENTE: escondido até ele pedir ----------
-// Pedido já entregue é histórico e NÃO aparece para o cliente (confunde:
-// parece pedido novo / cobrança nova). Na tela do cliente fica só o
-// pedido em andamento e o total a pagar; o histórico dele só abre se ele
-// tocar em "Ver meu histórico" — e volta a esconder ao reabrir a tela.
+// ---------- PEDIDO TODO DA MESA x HISTÓRICO FINALIZADO ----------
+// Regra do Brendo (22/12/2026): o cliente tem que ver o PEDIDO TODO da
+// mesa aberta — de todas as pessoas, incluindo o que já foi entregue na
+// mesa e continua na conta aberta (senão o total fica sem explicação).
+// O que NÃO aparece sozinho é o histórico de pedido já FINALIZADO:
+// comanda encerrada/paga (ocupação anterior da mesa) ou retirada/entrega
+// já entregue. Esse histórico dele só abre se ele tocar em
+// "Ver meu histórico" — e volta a esconder ao reabrir a tela.
 // Vale nas 3 telas do cliente: Meu pedido, Minha conta e Pedido da Mesa
 // (nesta, o botão abre só o histórico dele, não o das outras pessoas).
 // Equipe (garçom/admin) continua vendo tudo, como antes.
 let _historicoClienteAberto = { meuPedido: false, minhaConta: false, pedidoMesa: false };
-function pedidoHistoricoCliente(p){ return !!p && p.status === 'entregue'; }
+function pedidoFinalizadoCliente(p){
+  if (!p) return false;
+  if (p.tipo !== 'mesa') return p.status === 'entregue';
+  const mesa = (typeof mesasState !== 'undefined' && mesasState[String(p.mesa)]) ? mesasState[String(p.mesa)] : null;
+  if (!mesa) return p.status === 'entregue';
+  // Comanda anterior (mesa reabriu) ou comanda atual já encerrada/paga:
+  // é histórico finalizado. Entregue na comanda aberta NÃO é histórico.
+  if (!pedidoDaComanda(p, mesa)) return true;
+  return !!mesa.fechada;
+}
+function pedidoHistoricoCliente(p){ return pedidoFinalizadoCliente(p); }
 function botaoHistoricoCliente(view, qtd){
   if (!qtd) return '';
   const aberto = !!_historicoClienteAberto[view];
   return '<button class="btn-mini" style="width:100%;margin-top:12px;" onclick="alternarHistoricoCliente(\'' + view + '\')">' +
-    (aberto ? '🙈 Esconder meu histórico' : '📜 Ver meu histórico (' + qtd + (qtd === 1 ? ' pedido já entregue' : ' pedidos já entregues') + ')') + '</button>';
+    (aberto ? '🙈 Esconder meu histórico' : '📜 Ver meu histórico (' + qtd + (qtd === 1 ? ' pedido já finalizado' : ' pedidos já finalizados') + ')') + '</button>';
 }
 function alternarHistoricoCliente(view){
   _historicoClienteAberto[view] = !_historicoClienteAberto[view];
@@ -3999,7 +4012,7 @@ function alternarHistoricoCliente(view){
 }
 function cabecalhoHistoricoCliente(nota){
   return '<div style="margin-top:14px;border-top:1px dashed var(--line);padding-top:12px;">' +
-    '<div style="font-weight:800;font-size:14px;">📜 Meu histórico — pedidos já entregues</div>' +
+    '<div style="font-weight:800;font-size:14px;">📜 Meu histórico — pedidos já finalizados</div>' +
     '<div style="font-size:12px;color:var(--ash);line-height:1.5;margin:4px 0 10px;">' + nota + '</div>';
 }
 function itensPedidoClienteHtml(p){
@@ -4041,7 +4054,7 @@ function renderMeuPedido(){
   const res = document.getElementById('meuPedidoResultado');
   if (!res || !nome) return;
   if (!_clienteCarregado) { res.innerHTML = '<div class="admin-empty">Buscando seu pedido...</div>'; return; }
-  const meus = pedidosCliente.filter(p => p && pedidoVisivelHoje(p, hojeStr()) && (p.nome || '').trim().toLowerCase() === nome.toLowerCase() && p.status !== 'cancelado' && (p.tipo !== 'mesa' || !mesasState[String(p.mesa)] || pedidoDaComanda(p, mesasState[String(p.mesa)])));
+  const meus = pedidosCliente.filter(p => p && pedidoVisivelHoje(p, hojeStr()) && (p.nome || '').trim().toLowerCase() === nome.toLowerCase() && p.status !== 'cancelado');
   const emAndamento = p => p.status === 'novo' || p.status === 'preparo' || p.status === 'pronto';
   meus.sort((a,b) => {
     const aa = emAndamento(a) ? 0 : 1, bb = emAndamento(b) ? 0 : 1;
@@ -4062,14 +4075,15 @@ function renderMeuPedido(){
   };
   let html = '';
   if (atuais.length) {
-    html += '<div style="font-weight:800;font-size:14px;margin-bottom:10px;">⏳ Pedido em andamento</div>';
+    html += '<div style="font-weight:800;font-size:14px;margin-bottom:10px;">🧾 Seu pedido atual — tudo que você pediu</div>';
+    html += '<div style="font-size:12px;color:var(--ash);line-height:1.5;margin:-4px 0 10px;">Inclui o que já chegou na mesa e continua na conta aberta.</div>';
     atuais.forEach(p => { html += cardPedido(p); });
   } else {
-    html += '<div class="admin-empty">Nenhum pedido em andamento agora.</div>';
+    html += '<div class="admin-empty">Nenhum pedido atual agora.</div>';
   }
   html += botaoHistoricoCliente('meuPedido', historico.length);
   if (_historicoClienteAberto.meuPedido && historico.length) {
-    html += cabecalhoHistoricoCliente('São pedidos que já foram entregues — não são um pedido novo.');
+    html += cabecalhoHistoricoCliente('São pedidos de conta já finalizada — não são um pedido novo nem cobrança nova.');
     historico.forEach(p => { html += cardPedido(p); });
     html += '</div>';
   }
@@ -4102,9 +4116,11 @@ function renderMinhaConta(){
   const mvConta = (typeof mesasState !== 'undefined' && mesasState[String(atual.mesa)]) ? mesasState[String(atual.mesa)] : {};
   const contaPedidaMC = !!(mvConta && mvConta.contaPedida && !mvConta.fechada);
   if (!_clienteCarregado) { res.innerHTML = '<div class="admin-empty">Buscando sua conta...</div>'; return; }
-  const meus = pedidosCliente.filter(p => p && pedidoVisivelHoje(p, hojeStr()) && String(p.mesa) === String(atual.mesa) && (p.nome || '').trim().toLowerCase() === atual.nome.toLowerCase() && p.status !== 'cancelado' && pedidoDaComanda(p, mesasState[String(atual.mesa)] || {}));
+  const todosMeus = pedidosCliente.filter(p => p && pedidoVisivelHoje(p, hojeStr()) && String(p.mesa) === String(atual.mesa) && (p.nome || '').trim().toLowerCase() === atual.nome.toLowerCase() && p.status !== 'cancelado');
+  const meus = todosMeus.filter(p => !pedidoFinalizadoCliente(p));
+  const historicoFinalizado = todosMeus.filter(p => pedidoFinalizadoCliente(p));
   meus.sort((a,b) => (a.ts || 0) - (b.ts || 0));
-  if (!meus.length) {
+  if (!meus.length && !historicoFinalizado.length) {
     res.innerHTML = (contaPedidaMC ? faixaContaPedidaCliente(mvConta.contaIndoPor || '') : '') +
       '<div class="admin-empty">Nada encontrado para <b>' + escapeHtml(atual.nome) + '</b> na Mesa ' + atual.mesa + ' hoje.</div>';
     footer.style.display = contaPedidaMC ? 'block' : 'none';
@@ -4113,23 +4129,23 @@ function renderMinhaConta(){
   }
   let total = 0;
   meus.forEach(p => { total += (p.total || 0); });
-  const atuais = meus.filter(p => !pedidoHistoricoCliente(p));
-  const historico = meus.filter(p => pedidoHistoricoCliente(p));
+  const atuais = meus;
+  const historico = historicoFinalizado;
   const blocoPedido = p => '<div style="margin-bottom:10px;"><div style="font-size:12px;color:var(--ash);">' + (p.hora || '') + ' · ' + statusLabel(p.status) + '</div>' +
     statusClientePedido(p) + itensPedidoClienteHtml(p) + '</div>';
   let html = '';
   if (contaPedidaMC) html += faixaContaPedidaCliente(mvConta.contaIndoPor || '');
   if (atuais.length) {
-    html += '<div style="font-weight:800;font-size:14px;margin-bottom:10px;">⏳ Pedido em andamento</div>';
+    html += '<div style="font-weight:800;font-size:14px;margin-bottom:10px;">🧾 Seu pedido todo nesta mesa</div>';
+    html += '<div style="font-size:12px;color:var(--ash);line-height:1.5;margin:-4px 0 10px;">Inclui o que já chegou na mesa e continua na conta aberta.</div>';
     atuais.forEach(p => { html += blocoPedido(p); });
+    html += '<div class="pedido-total"><span>Você vai pagar</span><span>' + formatMoney(total) + '</span></div>';
   } else {
-    html += '<div class="admin-empty">Nenhum pedido em andamento agora.</div>';
+    html += '<div class="admin-empty">Nenhum pedido atual nesta mesa agora.</div>';
   }
-  html += '<div class="pedido-total"><span>Você vai pagar</span><span>' + formatMoney(total) + '</span></div>';
-  if (historico.length) html += '<div style="font-size:12px;color:var(--ash);line-height:1.5;margin-top:6px;">O total acima já inclui os pedidos já entregues desta conta.</div>';
   html += botaoHistoricoCliente('minhaConta', historico.length);
   if (_historicoClienteAberto.minhaConta && historico.length) {
-    html += cabecalhoHistoricoCliente('Já está incluído no total acima — não é cobrança nova.');
+    html += cabecalhoHistoricoCliente('Conta já finalizada — não entra no total acima nem é cobrança nova.');
     historico.forEach(p => { html += blocoPedido(p); });
     html += '</div>';
   }
@@ -4159,12 +4175,39 @@ function renderPedidoMesa(){
   if (!_clienteCarregado) { box.innerHTML = '<div class="admin-empty">Buscando o pedido da mesa...</div>'; footer.style.display = 'none'; return; }
   const pedidosMesa = pedidosCliente.filter(p => p && p.tipo === 'mesa' && String(p.mesa) === String(atual.mesa) && p.status !== 'cancelado' && (p.data === hoje || pedidoAberto(p) || (mv.data && p.data === mv.data)) && pedidoDaComanda(p, mv));
   pedidosMesa.sort((a,b) => (a.ts || 0) - (b.ts || 0));
+  // Histórico finalizado DELE nesta mesa: comanda anterior já encerrada
+  // (ou esta, se a mesa já fechou). Não aparece sozinho — só no botão.
+  const historicoMeu = pedidosCliente.filter(p => p && p.tipo === 'mesa' && String(p.mesa) === String(atual.mesa) && p.status !== 'cancelado' && p.data === hoje && atual.nome && (p.nome || '').trim().toLowerCase() === atual.nome.toLowerCase() && pedidoFinalizadoCliente(p))
+    .sort((a,b) => (b.ts || 0) - (a.ts || 0));
+  const blocoHistoricoMesa = () => {
+    let hh = botaoHistoricoCliente('pedidoMesa', historicoMeu.length);
+    if (_historicoClienteAberto.pedidoMesa && historicoMeu.length) {
+      hh += cabecalhoHistoricoCliente('Pedidos seus de conta já finalizada nesta mesa — não entram no total da mesa aberta nem são cobrança nova.');
+      historicoMeu.forEach(p => {
+        hh += '<div style="margin-bottom:10px;"><div style="font-size:12px;color:var(--ash);">' + (p.hora || '') + ' · ' + statusLabel(p.status) + '</div>';
+        hh += statusClientePedido(p);
+        hh += itensPedidoClienteHtml(p);
+        hh += '<div style="font-size:13px;font-weight:800;margin-top:4px;">Total: ' + formatMoney(p.total || 0) + '</div></div>';
+      });
+      hh += '</div>';
+    }
+    return hh;
+  };
   const chipsPessoas = htmlPessoasChips();
   if (!pedidosMesa.length) {
-    box.innerHTML = chipsPessoas + ((mv && mv.fechada) ? bannerMesaEncerrada(mv) : '') + (contaPedida ? faixaContaPedidaCliente(contaIndoPor) : '') + '<div class="admin-empty">Nenhum pedido na Mesa ' + atual.mesa + ' ainda.<br>Quando alguém da mesa pedir, aparece aqui.</div>';
+    box.innerHTML = chipsPessoas + ((mv && mv.fechada) ? bannerMesaEncerrada(mv) : '') + (contaPedida ? faixaContaPedidaCliente(contaIndoPor) : '') + '<div class="admin-empty">Nenhum pedido na Mesa ' + atual.mesa + ' ainda.<br>Quando alguém da mesa pedir, aparece aqui.</div>' + blocoHistoricoMesa();
     footer.style.display = 'block';
     botoesContaCliente('pedidoMesaContaBtn', 'pedidoMesaCancelarContaBtn', contaPedida, !!(mv && mv.fechada));
     if (!contaPedida && btnConta) btnConta.style.display = 'none';
+    return;
+  }
+  if (mv && mv.fechada) {
+    // Conta encerrada/paga é histórico finalizado: não lista os itens
+    // sozinho; ele abre só o dele no botão Ver meu histórico.
+    box.innerHTML = chipsPessoas + bannerMesaEncerrada(mv) +
+      '<div class="admin-empty">Esta conta já foi finalizada.</div>' + blocoHistoricoMesa();
+    footer.style.display = 'block';
+    botoesContaCliente('pedidoMesaContaBtn', 'pedidoMesaCancelarContaBtn', contaPedida, true);
     return;
   }
   const pessoas = {};
@@ -4180,40 +4223,23 @@ function renderPedidoMesa(){
   const mesaFechada = !!(mv && mv.fechada);
   const todosEntregues = pedidosMesa.length > 0 && pedidosMesa.every(p => p.status === 'entregue');
   let html = chipsPessoas;
-  // Mesa encerrada/paga ou pedido todo entregue: mostra o estado final
-  // para o cliente, e não mais como pedido aberto.
-  if (mesaFechada) html += bannerMesaEncerrada(mv);
-  else if (todosEntregues) html += '<div style="margin:0 0 12px;font-size:16px;font-weight:800;color:#052e00;background:#4be38a;border-radius:10px;padding:10px 12px;text-align:center;">✅ Pedido finalizado — tudo entregue na mesa!</div>';
+  if (todosEntregues) html += '<div style="margin:0 0 12px;font-size:16px;font-weight:800;color:#052e00;background:#4be38a;border-radius:10px;padding:10px 12px;text-align:center;">✅ Tudo entregue na mesa — conta ainda aberta</div>';
+  html += '<div style="font-weight:800;font-size:14px;margin-bottom:4px;">🧾 Pedido todo da mesa</div>';
+  html += '<div style="font-size:12px;color:var(--ash);line-height:1.5;margin-bottom:10px;">Tudo que a mesa pediu nesta conta, incluindo o que já chegou.</div>';
   Object.keys(pessoas).forEach((nome, idx) => {
     const g = pessoas[nome];
     const ehVoce = atual.nome && nome.toLowerCase() === atual.nome.toLowerCase();
     const est = estadoPagamentoPessoa(nome, g.total, pgMesa, totalMesa);
     html += '<div style="margin-bottom:12px;"><div style="font-weight:800;font-size:14px;color:' + corPessoa(idx) + ';">👤 ' + escapeHtml(nome) + (ehVoce ? ' (você)' : '') + ' <span style="float:right;">' + seloPagoHtml(est) + '</span></div>';
-    const atuaisPessoa = g.pedidos.filter(p => !pedidoHistoricoCliente(p));
-    if (atuaisPessoa.length) {
-      atuaisPessoa.forEach(p => {
-        html += statusClientePedido(p);
-        html += itensPedidoClienteHtml(p);
-      });
-    } else {
-      html += '<div style="font-size:12.5px;color:var(--ash);">Sem pedido em andamento</div>';
-    }
+    g.pedidos.forEach(p => {
+      html += '<div style="font-size:12px;color:var(--ash);margin-top:6px;">' + (p.hora || '') + ' · ' + statusLabel(p.status) + '</div>';
+      html += statusClientePedido(p);
+      html += itensPedidoClienteHtml(p);
+    });
     html += '<div style="font-size:15px;font-weight:800;color:#ff5252;margin:4px 0 8px;">Total: ' + formatMoney(g.total) + '</div></div>';
   });
   html += '<div class="pedido-total"><span>Total da mesa</span><span>' + formatMoney(totalMesa) + '</span></div>';
-  const historicoMeu = pedidosMesa.filter(p => pedidoHistoricoCliente(p) && atual.nome && (p.nome || '').trim().toLowerCase() === atual.nome.toLowerCase())
-    .sort((a,b) => (b.ts || 0) - (a.ts || 0));
-  html += botaoHistoricoCliente('pedidoMesa', historicoMeu.length);
-  if (_historicoClienteAberto.pedidoMesa && historicoMeu.length) {
-    html += cabecalhoHistoricoCliente('Pedidos seus já entregues nesta mesa. Já estão incluídos no seu total e no total da mesa — não é cobrança nova.');
-    historicoMeu.forEach(p => {
-      html += '<div style="margin-bottom:10px;"><div style="font-size:12px;color:var(--ash);">' + (p.hora || '') + ' · ' + statusLabel(p.status) + '</div>';
-      html += statusClientePedido(p);
-      html += itensPedidoClienteHtml(p);
-      html += '<div style="font-size:13px;font-weight:800;margin-top:4px;">Total: ' + formatMoney(p.total || 0) + '</div></div>';
-    });
-    html += '</div>';
-  }
+  html += blocoHistoricoMesa();
   if (contaPedida) html += faixaContaPedidaCliente(contaIndoPor);
   box.innerHTML = html;
   footer.style.display = 'block';
