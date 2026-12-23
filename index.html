@@ -64,9 +64,9 @@ document.addEventListener('DOMContentLoaded',function(){enviarFila();
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
 <title>Camisa 11 Smoke & Grill - Cardápio Digital</title>
-<!-- CAMISA11-VERSAO: 2026-12-22-historico-cliente-oculto -->
+<!-- CAMISA11-VERSAO: 2026-12-22-cancelar-pedir-conta -->
 <script>/*AUDITORIA-16-12 auto-update + toque cedo (camisa11)*/
-(function(){var VERSAO_ATUAL='2026-12-22-historico-cliente-oculto';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
+(function(){var VERSAO_ATUAL='2026-12-22-cancelar-pedir-conta';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
 window.__filaToqueCedo=[];window.__toqueCedoPronto=false;
 ['abrirSenhaAdmin','abrirEquipe','abrirQrCardapio','fecharQrCardapio','abrirMinhaConta','abrirMeuPedido','irParaCardapio','irParaAdicionarPessoa','trocarIdentidade','confirmarSenhaAdmin','fecharSenhaAdmin','abrirCart','fecharCart','abrirCheckout','enviarPedido'].forEach(function(n){window[n]=function(){window.__filaToqueCedo.push([n,[].slice.call(arguments)])}});
 function editando(){try{return !!document.querySelector('.overlay.show,.admin-view.show')||!!document.querySelector('input:focus,textarea:focus,select:focus')}catch(e){return false}}
@@ -1379,7 +1379,8 @@ button.stat-box:active{transform:scale(.97);}
       <div id="minhaContaResultado"></div>
     </div>
     <div class="sheet-footer" id="minhaContaFooter" style="display:none;">
-      <button class="btn-primary btn-whats" onclick="pedirConta()"><i class="fa-solid fa-receipt"></i> Pedir a conta</button>
+      <button class="btn-primary btn-whats" id="minhaContaPedirBtn" onclick="pedirConta()"><i class="fa-solid fa-receipt"></i> Pedir a conta</button>
+      <button class="btn-primary" id="minhaContaCancelarContaBtn" style="display:none;" onclick="cancelarPedirConta('minhaConta')">↩️ Cancelar pedido da conta — quero pedir mais</button>
     </div>
   </div>
 </div>
@@ -1415,6 +1416,7 @@ button.stat-box:active{transform:scale(.97);}
     </div>
     <div class="sheet-footer" id="pedidoMesaFooter" style="display:none;">
       <button class="btn-primary btn-whats" id="pedidoMesaContaBtn" onclick="pedirContaDaMesa()"><i class="fa-solid fa-receipt"></i> Pedir a conta</button>
+      <button class="btn-primary" id="pedidoMesaCancelarContaBtn" style="display:none;" onclick="cancelarPedirConta('pedidoMesa')">↩️ Cancelar pedido da conta — quero pedir mais</button>
       <button class="btn-mini" onclick="atualizarPedidoMesa()" style="width:100%;margin-top:8px;">🔄 Atualizar</button>
     </div>
   </div>
@@ -4073,18 +4075,40 @@ function renderMeuPedido(){
   }
   res.innerHTML = html;
 }
+// ---------- CANCELAR PEDIDO DA CONTA (cliente e garçom) ----------
+// Pediu a conta e mudou de ideia: o botão de cancelar limpa o pedido da
+// conta (e o "garçom a caminho") e a mesa volta a ficar aberta para pedir
+// mais, na mesma comanda — nada é apagado e o total continua o mesmo.
+// Vale nas 2 telas do cliente (Minha conta e Pedido da Mesa); o garçom e
+// o admin também cancelam pela tela da mesa deles.
+function botoesContaCliente(pedirId, cancelarId, contaPedida, mesaFechada){
+  const pedir = document.getElementById(pedirId);
+  const cancelar = document.getElementById(cancelarId);
+  if (pedir) pedir.style.display = (contaPedida || mesaFechada) ? 'none' : 'block';
+  if (cancelar) cancelar.style.display = contaPedida ? 'block' : 'none';
+}
+function faixaContaPedidaCliente(contaIndoPor){
+  return '<div style="margin:12px 0;font-size:17px;font-weight:800;color:#052e00;background:#4be38a;border-radius:10px;padding:10px 12px;text-align:center;">🧾 Conta já pedida — ' +
+    (contaIndoPor ? 'o garçom ' + escapeHtml(contaIndoPor) + ' está a caminho!' : 'o garçom está a caminho!') +
+    '<br><span style="font-size:13px;font-weight:700;">Mudou de ideia? Cancele o pedido da conta abaixo e continue pedindo.</span></div>';
+}
+
 // ---------- MINHA CONTA (render ao vivo a partir de pedidosCliente) ----------
 function renderMinhaConta(){
   const atual = window._minhaContaAtual;
   const res = document.getElementById('minhaContaResultado');
   const footer = document.getElementById('minhaContaFooter');
   if (!atual || !res) return;
+  const mvConta = (typeof mesasState !== 'undefined' && mesasState[String(atual.mesa)]) ? mesasState[String(atual.mesa)] : {};
+  const contaPedidaMC = !!(mvConta && mvConta.contaPedida && !mvConta.fechada);
   if (!_clienteCarregado) { res.innerHTML = '<div class="admin-empty">Buscando sua conta...</div>'; return; }
   const meus = pedidosCliente.filter(p => p && pedidoVisivelHoje(p, hojeStr()) && String(p.mesa) === String(atual.mesa) && (p.nome || '').trim().toLowerCase() === atual.nome.toLowerCase() && p.status !== 'cancelado' && pedidoDaComanda(p, mesasState[String(atual.mesa)] || {}));
   meus.sort((a,b) => (a.ts || 0) - (b.ts || 0));
   if (!meus.length) {
-    res.innerHTML = '<div class="admin-empty">Nada encontrado para <b>' + escapeHtml(atual.nome) + '</b> na Mesa ' + atual.mesa + ' hoje.</div>';
-    footer.style.display = 'none';
+    res.innerHTML = (contaPedidaMC ? faixaContaPedidaCliente(mvConta.contaIndoPor || '') : '') +
+      '<div class="admin-empty">Nada encontrado para <b>' + escapeHtml(atual.nome) + '</b> na Mesa ' + atual.mesa + ' hoje.</div>';
+    footer.style.display = contaPedidaMC ? 'block' : 'none';
+    botoesContaCliente('minhaContaPedirBtn', 'minhaContaCancelarContaBtn', contaPedidaMC, !!(mvConta && mvConta.fechada));
     return;
   }
   let total = 0;
@@ -4094,6 +4118,7 @@ function renderMinhaConta(){
   const blocoPedido = p => '<div style="margin-bottom:10px;"><div style="font-size:12px;color:var(--ash);">' + (p.hora || '') + ' · ' + statusLabel(p.status) + '</div>' +
     statusClientePedido(p) + itensPedidoClienteHtml(p) + '</div>';
   let html = '';
+  if (contaPedidaMC) html += faixaContaPedidaCliente(mvConta.contaIndoPor || '');
   if (atuais.length) {
     html += '<div style="font-weight:800;font-size:14px;margin-bottom:10px;">⏳ Pedido em andamento</div>';
     atuais.forEach(p => { html += blocoPedido(p); });
@@ -4110,6 +4135,7 @@ function renderMinhaConta(){
   }
   res.innerHTML = html;
   footer.style.display = 'block';
+  botoesContaCliente('minhaContaPedirBtn', 'minhaContaCancelarContaBtn', contaPedidaMC, !!(mvConta && mvConta.fechada));
 }
 // ---------- PEDIDO DA MESA (render ao vivo a partir de pedidosCliente) ----------
 // Faixa de mesa encerrada para o cliente (reutilizada no "Pedido da Mesa").
@@ -4135,9 +4161,10 @@ function renderPedidoMesa(){
   pedidosMesa.sort((a,b) => (a.ts || 0) - (b.ts || 0));
   const chipsPessoas = htmlPessoasChips();
   if (!pedidosMesa.length) {
-    box.innerHTML = chipsPessoas + ((mv && mv.fechada) ? bannerMesaEncerrada(mv) : '') + '<div class="admin-empty">Nenhum pedido na Mesa ' + atual.mesa + ' ainda.<br>Quando alguém da mesa pedir, aparece aqui.</div>';
+    box.innerHTML = chipsPessoas + ((mv && mv.fechada) ? bannerMesaEncerrada(mv) : '') + (contaPedida ? faixaContaPedidaCliente(contaIndoPor) : '') + '<div class="admin-empty">Nenhum pedido na Mesa ' + atual.mesa + ' ainda.<br>Quando alguém da mesa pedir, aparece aqui.</div>';
     footer.style.display = 'block';
-    if (btnConta) btnConta.style.display = 'none';
+    botoesContaCliente('pedidoMesaContaBtn', 'pedidoMesaCancelarContaBtn', contaPedida, !!(mv && mv.fechada));
+    if (!contaPedida && btnConta) btnConta.style.display = 'none';
     return;
   }
   const pessoas = {};
@@ -4187,10 +4214,10 @@ function renderPedidoMesa(){
     });
     html += '</div>';
   }
-  if (contaPedida) html += '<div style="margin-top:12px;font-size:17px;font-weight:800;color:#052e00;background:#4be38a;border-radius:10px;padding:10px 12px;text-align:center;">🧾 Conta já pedida — ' + (contaIndoPor ? 'o garçom ' + escapeHtml(contaIndoPor) + ' está a caminho!' : 'o garçom está a caminho!') + '</div>';
+  if (contaPedida) html += faixaContaPedidaCliente(contaIndoPor);
   box.innerHTML = html;
   footer.style.display = 'block';
-  if (btnConta) btnConta.style.display = (contaPedida || mesaFechada) ? 'none' : 'block';
+  botoesContaCliente('pedidoMesaContaBtn', 'pedidoMesaCancelarContaBtn', contaPedida, mesaFechada);
 }
 function abrirMinhaConta(){
   const sel = document.getElementById('minhaContaMesa');
@@ -4763,6 +4790,7 @@ function renderMesasGarcom(lista, hoje){
       html += '<div class="pedido-total"><span>Total da mesa</span><span>' + formatMoney(totalMesa) + '</span></div>';
       html += '<div class="pedido-acoes">' +
         (mesa.contaPedida ? '<button class="btn-mini green" onclick="marcarContaAtendida(\'' + n + '\')">Conta atendida</button>' : '') +
+        (mesa.contaPedida ? '<button class="btn-mini" onclick="cancelarContaEquipe(\'' + n + '\')">↩️ Cancelar pedido da conta</button>' : '') +
         '<button class="btn-mini green" style="flex:1;" onclick="abrirPagamentoMesa(\'' + n + '\')">💳 Cliente quer pagar</button></div></div>';
     }
     return html + '</div>';
@@ -4900,7 +4928,7 @@ async function pedirContaDaMesa(){
   const ref = getMesasRef();
   if (!ref) { showToast('Sem conexão. Chama o garçom!'); return; }
   try {
-    await ref.child(atual.mesa).update({ contaPedida: true, contaPedidaPor: atual.nome || ('Mesa ' + atual.mesa), contaPedidaEm: Date.now(), data: hojeStr() });
+    await ref.child(atual.mesa).update({ contaPedida: true, contaPedidaPor: atual.nome || ('Mesa ' + atual.mesa), contaPedidaEm: Date.now(), contaCanceladaPor: null, contaCanceladaEm: null, data: hojeStr() });
     showToast('Conta pedida! O garçom já foi avisado 👍');
     fecharPedidoMesa();
   } catch(e){ showToast('Não consegui avisar. Chama o garçom!'); }
@@ -4912,10 +4940,50 @@ async function pedirConta(){
   const ref = getMesasRef();
   if (!ref) { showToast('Sem conexão. Chama o garçom!'); return; }
   try {
-    await ref.child(atual.mesa).update({ contaPedida: true, contaPedidaPor: atual.nome, contaPedidaEm: Date.now(), data: hojeStr() });
+    await ref.child(atual.mesa).update({ contaPedida: true, contaPedidaPor: atual.nome, contaPedidaEm: Date.now(), contaCanceladaPor: null, contaCanceladaEm: null, data: hojeStr() });
     showToast('Conta pedida! O garçom já foi avisado 👍');
     fecharMinhaConta();
   } catch(e){ showToast('Não consegui avisar. Chama o garçom!'); }
+}
+
+// Cancelar o pedido da conta: mesa volta a ficar aberta para pedir mais,
+// na mesma comanda. Quem cancelou fica registrado para a equipe saber
+// (o aviso na tela do garçom/admin some e entra o de cancelamento).
+let _cancelandoConta = false;
+async function cancelarContaMesa(n, quemCancelou){
+  const mv = (typeof mesasState !== 'undefined' && mesasState[String(n)]) ? mesasState[String(n)] : {};
+  if (mv && mv.fechada) { showToast('Essa mesa já foi encerrada 👍'); return false; }
+  if (!(mv && mv.contaPedida)) { showToast('A conta não está pedida — mesa aberta, pode pedir 👍'); atualizarVistasCliente(); return false; }
+  const ref = getMesasRef();
+  if (!ref) { showToast('Sem conexão. Chama o garçom!'); return false; }
+  if (_cancelandoConta) return false;
+  _cancelandoConta = true;
+  const canceladaEm = Date.now();
+  try {
+    await ref.child(n).update({ contaPedida: false, contaPedidaPor: null, contaPedidaEm: null, contaIndoPor: null, contaIndoEm: null, contaCanceladaPor: quemCancelou || ('Mesa ' + n), contaCanceladaEm: canceladaEm, data: hojeStr() });
+    if (mesasState[n]) { mesasState[n].contaPedida = false; mesasState[n].contaPedidaPor = null; mesasState[n].contaPedidaEm = null; mesasState[n].contaIndoPor = null; mesasState[n].contaIndoEm = null; mesasState[n].contaCanceladaPor = quemCancelou || ('Mesa ' + n); mesasState[n].contaCanceladaEm = canceladaEm; }
+    renderMesasAdmin();
+    if (typeof papelAtivo !== 'undefined' && papelAtivo) renderEquipe();
+    atualizarVistasCliente();
+    return true;
+  } catch(e){
+    showToast('Não consegui cancelar. Chama o garçom!');
+    return false;
+  } finally { _cancelandoConta = false; }
+}
+async function cancelarPedirConta(origem){
+  const atual = origem === 'minhaConta' ? window._minhaContaAtual : window._pedidoMesaAtual;
+  if (!atual) return;
+  const ok = await cancelarContaMesa(atual.mesa, atual.nome || ('Mesa ' + atual.mesa));
+  if (!ok) return;
+  // Volta para o cardápio com a mesa aberta, para pedir o que quiser a mais.
+  if (origem === 'minhaConta') fecharMinhaConta(); else fecharPedidoMesa();
+  showToast('Pedido da conta cancelado 👍 Mesa ' + atual.mesa + ' aberta — pode pedir mais!');
+}
+async function cancelarContaEquipe(n){
+  const quem = (typeof garcomLogado !== 'undefined' && garcomLogado) ? garcomLogado : 'admin';
+  const ok = await cancelarContaMesa(n, quem);
+  if (ok) showToast('Pedido da conta da Mesa ' + n + ' cancelado — mesa aberta para pedir mais 👍');
 }
 
 // ---------- MESAS NO ADMIN ----------
@@ -4947,6 +5015,17 @@ function iniciarEscutaMesas(){
       if (adminLogado) showToast('🪑 Mesa ' + nMesa + ' pediu a conta!', () => { mostrarAbaAdmin('mesas'); });
       else if (papelAtivo === 'garcom') showToast('🪑 Mesa ' + nMesa + ' pediu a conta!', () => verMesaConta(nMesa));
       else showToast('🪑 Mesa ' + nMesa + ' pediu a conta!');
+    }
+    // Cancelamento do pedido da conta (cliente ou garçom): avisa a equipe
+    // para não levar a conta — a mesa voltou a ficar aberta. "Conta
+    // atendida" não entra aqui (não grava contaCanceladaEm novo).
+    if (!mesasState[snap.key].contaPedida && antes.contaPedida && mesasState[snap.key].contaCanceladaEm && mesasState[snap.key].contaCanceladaEm !== antes.contaCanceladaEm && (adminLogado || papelAtivo)) {
+      beepNovoPedido();
+      const nMesa = snap.key;
+      const quem = mesasState[snap.key].contaCanceladaPor || '';
+      if (adminLogado) showToast('↩️ Mesa ' + nMesa + ' cancelou o pedido da conta — mesa aberta de novo!', () => { mostrarAbaAdmin('mesas'); });
+      else if (papelAtivo === 'garcom') showToast('↩️ Mesa ' + nMesa + ' cancelou o pedido da conta — mesa aberta de novo!', () => verMesaConta(nMesa));
+      else showToast('↩️ Mesa ' + nMesa + ' cancelou o pedido da conta — mesa aberta de novo!');
     }
     renderMesasAdmin();
     if (papelAtivo) renderEquipe();
@@ -5026,6 +5105,7 @@ function renderMesasAdmin(){
       '<div class="pedido-acoes">' +
       (mesa.senha ? '<button class="btn-mini" onclick="limparSenhaMesa(\'' + n + '\')">Limpar senha</button>' : '') +
       (contaPedida ? '<button class="btn-mini green" onclick="marcarContaAtendida(\'' + n + '\')">Conta atendida</button>' : '') +
+      (contaPedida ? '<button class="btn-mini" onclick="cancelarContaEquipe(\'' + n + '\')">↩️ Cancelar pedido da conta</button>' : '') +
       '<button class="btn-mini green" onclick="abrirPagamentoMesa(\'' + n + '\')">💳 Cliente quer pagar</button>' +
       '<button class="btn-mini primary" onclick="fecharMesa(\'' + n + '\')">Fechar mesa</button>' +
       '</div></div>';
