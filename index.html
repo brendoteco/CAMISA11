@@ -64,9 +64,9 @@ document.addEventListener('DOMContentLoaded',function(){enviarFila();
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
 <title>Camisa 11 Smoke & Grill - Cardápio Digital</title>
-<!-- CAMISA11-VERSAO: 2026-12-22-preco-pedido-aberto -->
+<!-- CAMISA11-VERSAO: 2026-12-22-mesa-fechada-filas -->
 <script>/*AUDITORIA-16-12 auto-update + toque cedo (camisa11)*/
-(function(){var VERSAO_ATUAL='2026-12-22-preco-pedido-aberto';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
+(function(){var VERSAO_ATUAL='2026-12-22-mesa-fechada-filas';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
 window.__filaToqueCedo=[];window.__toqueCedoPronto=false;
 ['abrirSenhaAdmin','abrirEquipe','abrirQrCardapio','fecharQrCardapio','abrirMinhaConta','abrirMeuPedido','irParaCardapio','irParaAdicionarPessoa','trocarIdentidade','confirmarSenhaAdmin','fecharSenhaAdmin','abrirCart','fecharCart','abrirCheckout','enviarPedido'].forEach(function(n){window[n]=function(){window.__filaToqueCedo.push([n,[].slice.call(arguments)])}});
 function editando(){try{return !!document.querySelector('.overlay.show,.admin-view.show')||!!document.querySelector('input:focus,textarea:focus,select:focus')}catch(e){return false}}
@@ -2773,7 +2773,7 @@ function filasAdminHtml(deHoje){
     { id: 'cozinha', titulo: '🍲 Cozinha — falta entregar', porCampo: 'cozinhaPor', viuCampo: 'cozinhaViu', quem: 'cozinha' },
     { id: 'churrasqueiro', titulo: '🥩 Churrasqueiro — falta entregar', porCampo: 'churrasqueiroPor', viuCampo: 'churrasqueiroViu', quem: 'churrasqueiro' }
   ];
-  const abertos = (deHoje || []).filter(p => p.status !== 'cancelado' && p.status !== 'entregue')
+  const abertos = (deHoje || []).filter(p => p.status !== 'cancelado' && p.status !== 'entregue' && !pedidoDeMesaEncerrada(p))
     .slice().sort((a,b) => (Number(a.ts) || 0) - (Number(b.ts) || 0));
   let html = '<div class="saida-cab"><div class="saida-titulo">👀 Filas ao vivo</div><div class="saida-mesas">cozinha + churrasqueiro</div></div>';
   destinos.forEach(d => {
@@ -2837,7 +2837,7 @@ function renderResumoAdmin(){
       const chave = base || String(i.nome || '');
       if (!porItem[chave]) porItem[chave] = { cat, total: 0, entregues: 0 };
       porItem[chave].total += (Number(i.qtd) || 0);
-      if (p.status === 'entregue') porItem[chave].entregues += (Number(i.qtd) || 0);
+      if (p.status === 'entregue' || pedidoDeMesaEncerrada(p)) porItem[chave].entregues += (Number(i.qtd) || 0);
       else {
         const nomeExato = String(i.nome || '').trim();
         const disponivel = Math.max(0, Number(entregueRestante[nomeExato]) || 0);
@@ -3641,6 +3641,65 @@ function pedidosDaMesa(n, hoje){
 }
 function pedidosDaMesaCiclo(n, ciclo){
   return pedidosAdmin.filter(p => p && p.tipo === 'mesa' && String(p.mesa) === String(n) && p.status !== 'cancelado' && pedidoDaComanda(p, ciclo || {}));
+}
+
+// ---------- MESA FECHADA SAI DE TODAS AS FILAS (22/12/2026) ----------
+// Bug relatado pelo Brendo: ele fechou as mesas no admin e os pedidos
+// continuaram para a cozinha, o churrasqueiro e o garçom. Causas:
+// (1) fechar/encerrar só marcava "entregue" nos pedidos da comanda
+// atual — pedido ainda aberto de comanda anterior da mesma mesa
+// ficava "novo" para sempre; (2) as filas só olhavam o status do
+// pedido, nunca se a mesa já estava fechada — qualquer pedido que
+// escapasse da marcação (comanda anterior ou falha ao gravar, que era
+// engolida em silêncio) continuava na fila. Correção dos dois lados:
+// fechar marca TODOS os pedidos abertos daquela mesa e as filas
+// (cozinha, churrasqueiro, garçom, filas do admin) ignoram pedido de
+// mesa/comanda já encerrada — inclusive os que já estavam presos.
+function pedidoDeMesaEncerrada(p){
+  if (!p || p.tipo !== 'mesa' || !p.mesa) return false;
+  const m = mesasState[String(p.mesa)];
+  if (!m) return false;
+  const hist = Object.values(m.historico || {});
+  const noHistorico = !!(p.comandaId && hist.some(h => h && h.comandaId && String(h.comandaId) === String(p.comandaId)));
+  if (m.fechada) {
+    if (noHistorico) return true;
+    if (p.comandaId && m.comandaId && String(p.comandaId) === String(m.comandaId)) return true;
+    const ts = Number(p.ts) || 0;
+    const fechadaEm = Number(m.fechadaEm) || 0;
+    // Pedido feito DEPOIS do fechamento é ocupação nova ainda não
+    // registrada: continua na fila. Sem horário conhecido, a mesa
+    // fechada manda: sai da fila.
+    if (ts && fechadaEm) return ts <= fechadaEm + 60000;
+    return true;
+  }
+  // Mesa reaberta para outra ocupação: pedido da comanda encerrada
+  // anterior não volta para a fila junto com o cliente novo.
+  if (noHistorico) return true;
+  if (!p.comandaId && hist.length && m.abertaEm) {
+    const ts = Number(p.ts) || 0;
+    if (ts && ts < Number(m.abertaEm)) return true;
+  }
+  return false;
+}
+// Marca entregue em TODOS os pedidos ainda abertos da mesa (qualquer
+// comanda/data), com os itens como entregues, e devolve quantos não
+// gravaram na nuvem — falha não é mais engolida fingindo sucesso.
+async function encerrarPedidosAbertosMesa(n){
+  const alvos = pedidosAdmin.filter(p => p && p.tipo === 'mesa' && String(p.mesa) === String(n) && p.status !== 'entregue' && p.status !== 'cancelado');
+  let falhas = 0;
+  const agora = Date.now();
+  for (const p of alvos) {
+    const itensEntregues = {};
+    const detalhesEntregues = {};
+    try { linhasEntregaPedido(p).forEach(l => { itensEntregues[l.nome] = (itensEntregues[l.nome] || 0) + l.total; detalhesEntregues[l.chave] = l.total; }); } catch(e){}
+    const upd = { status: 'entregue', entregueEm: p.entregueEm || agora, entreguePor: p.entreguePor || (typeof garcomLogado !== 'undefined' && garcomLogado) || 'admin', garcomEntregueItens: itensEntregues, garcomEntregueDetalhes: detalhesEntregues };
+    let gravou = false;
+    if (initFirebase()) { try { await fbRef.child(p._key).update(upd); gravou = true; } catch(e){} }
+    if (!gravou) falhas++;
+    p.status = 'entregue'; p.entregueEm = upd.entregueEm; p.entreguePor = upd.entreguePor;
+    p.garcomEntregueItens = itensEntregues; p.garcomEntregueDetalhes = detalhesEntregues;
+  }
+  return { total: alvos.length, falhas: falhas };
 }
 // Comandas encerradas de hoje (arquivadas + a atual se estiver fechada),
 // para o histórico do garçom continuar mostrando a conta anterior mesmo
@@ -4586,7 +4645,7 @@ function renderAlertaProntoGarcom(){
   const box = document.getElementById('alertaProntoGarcom');
   if (!box) return;
   const hoje = hojeStr();
-  const prontos = pedidosAdmin.filter(p => pedidoVisivelHoje(p, hoje) && p.status !== 'cancelado' && p.status !== 'entregue' && (detalhesMarmitasProntas(p) || detalhesEspetosProntos(p) || (detalhesGarcom(p) && marmitasProntas(p) && espetosProntos(p))));
+  const prontos = pedidosAdmin.filter(p => pedidoVisivelHoje(p, hoje) && p.status !== 'cancelado' && p.status !== 'entregue' && !pedidoDeMesaEncerrada(p) && (detalhesMarmitasProntas(p) || detalhesEspetosProntos(p) || (detalhesGarcom(p) && marmitasProntas(p) && espetosProntos(p))));
   prontos.sort((a,b) => (a.ts || 0) - (b.ts || 0));
   if (!prontos.length) { box.innerHTML = ''; return; }
   box.innerHTML = prontos.map((p, idx) => {
@@ -4860,17 +4919,17 @@ async function encerrarMesaPaga(){
     const mesa = mesasState[d.n] || {};
     const fechadaEmPaga = Date.now();
     if (ref) await ref.child(d.n).update({ data: hoje, fechada: true, fechadaEm: fechadaEmPaga, pago: true, pagoPor: garcomLogado || 'admin', pagamentos: mesa.pagamentos || null, senha: null, contaPedida: false, contaPedidaPor: null, contaPedidaEm: null, contaIndoPor: null, contaIndoEm: null, historico: historicoComArquivo(mesa, fechadaEmPaga, { data: hoje, pago: true, pagoPor: garcomLogado || 'admin' }) });
+    const encerradosPaga = await encerrarPedidosAbertosMesa(d.n);
     if (initFirebase()) {
-      for (const p of pedidosMesa) { try { await fbRef.child(p._key).update({ status: 'entregue' }); } catch(e){} }
       for (const p of todosMesaPaga) { try { await fbRef.child(p._key).update(updateMoverDataPedido(p, hoje)); } catch(e){} }
     }
-    pedidosMesa.forEach(p => { p.status = 'entregue'; });
     todosMesaPaga.forEach(p => { moverDataPedidoLocal(p, hoje); });
     fecharPagamentoMesa();
-    showToast('Mesa ' + d.n + ' paga e encerrada 👍');
+    showToast(encerradosPaga.falhas ? 'Mesa ' + d.n + ' encerrada, mas ' + encerradosPaga.falhas + ' pedido(s) não gravaram na nuvem — mesmo assim saíram das filas 👍' : 'Mesa ' + d.n + ' paga e encerrada — pedidos fora das filas 👍');
     renderAdmin();
     renderMesasAdmin();
     renderGarcom();
+    if (papelAtivo) renderEquipe();
     renderHistoricoGarcom();
   } catch(e){ showToast('Não consegui encerrar a mesa. Tenta de novo.'); }
 }
@@ -4929,9 +4988,9 @@ function alternarMesaGarcom(n){
 
 function renderMesasGarcom(lista, hoje){
   const numeros = {};
-  Object.keys(mesasState).forEach(n => { const m = mesasState[n]; if (m && (!m.fechada || mesaPrecisaAtencao(n, hoje))) numeros[n] = true; });
-  pedidosAdmin.forEach(p => { if (pedidoVisivelHoje(p, hoje) && p.tipo === 'mesa' && p.mesa) numeros[String(p.mesa)] = true; });
-  Object.keys(numeros).forEach(n => { const m = mesasState[n]; if (m && m.fechada && !mesaPrecisaAtencao(n, hoje)) delete numeros[n]; });
+  Object.keys(mesasState).forEach(n => { const m = mesasState[n]; if (m && !m.fechada) numeros[n] = true; });
+  pedidosAdmin.forEach(p => { if (pedidoVisivelHoje(p, hoje) && p.tipo === 'mesa' && p.mesa && !pedidoDeMesaEncerrada(p)) numeros[String(p.mesa)] = true; });
+  Object.keys(numeros).forEach(n => { const m = mesasState[n]; if (m && m.fechada) delete numeros[n]; });
   const mesas = Object.keys(numeros).sort((a,b) => Number(a) - Number(b));
   if (!mesas.length) { lista.innerHTML = '<div class="admin-empty">Nenhuma mesa aberta hoje.</div>'; return; }
   lista.innerHTML = mesas.map(n => {
@@ -5002,7 +5061,7 @@ async function atualizarOcupacaoMesas(){
     const hoje = hojeStr();
     const ocupadas = {};
     if (snapMesas) snapMesas.forEach(ch => { const m = ch.val(); if (m && !m.fechada) ocupadas[ch.key] = true; });
-    if (snapPed) snapPed.forEach(ch => { const p = ch.val(); if (p && pedidoVisivelHoje(p, hoje) && p.tipo === 'mesa' && p.mesa && p.status !== 'cancelado' && p.status !== 'entregue') ocupadas[String(p.mesa)] = true; });
+    if (snapPed) snapPed.forEach(ch => { const p = ch.val(); if (p && pedidoVisivelHoje(p, hoje) && p.tipo === 'mesa' && p.mesa && p.status !== 'cancelado' && p.status !== 'entregue' && !pedidoDeMesaEncerrada(p)) ocupadas[String(p.mesa)] = true; });
     let html = '';
     for (let i = 1; i <= CONFIG.totalMesas; i++) {
       let rotulo = 'Mesa ' + i;
@@ -5315,15 +5374,15 @@ async function fecharMesa(n){
     const fechadaEmFechar = Date.now();
     const pagoFechar = todosMesaFechar.length > 0 && faltaMesaFechar <= 0.005;
     if (ref) await ref.child(n).update({ data: hoje, fechada: true, fechadaEm: fechadaEmFechar, pago: pagoFechar || null, pagamentos: mesaFechar.pagamentos || null, senha: null, contaPedida: false, contaPedidaPor: null, contaPedidaEm: null, contaIndoPor: null, contaIndoEm: null, historico: historicoComArquivo(mesaFechar, fechadaEmFechar, { data: hoje, pago: pagoFechar }) });
+    const encerradosFechar = await encerrarPedidosAbertosMesa(n);
     if (initFirebase()) {
-      for (const p of pedidosMesa) { try { await fbRef.child(p._key).update({ status: 'entregue' }); } catch(e){} }
       for (const p of todosMesaFechar) { try { await fbRef.child(p._key).update(updateMoverDataPedido(p, hoje)); } catch(e){} }
     }
-    pedidosMesa.forEach(p => { p.status = 'entregue'; });
     todosMesaFechar.forEach(p => { moverDataPedidoLocal(p, hoje); });
-    showToast('Mesa ' + n + ' fechada 👍');
+    showToast(encerradosFechar.falhas ? 'Mesa ' + n + ' fechada, mas ' + encerradosFechar.falhas + ' pedido(s) não gravaram na nuvem — mesmo assim saíram das filas 👍' : 'Mesa ' + n + ' fechada — pedidos fora da cozinha, do churrasco e do garçom 👍');
     renderAdmin();
     renderMesasAdmin();
+    if (papelAtivo) renderEquipe();
   } catch(e){ showToast('Não consegui fechar a mesa. Tenta de novo.'); }
 }
 
@@ -6654,7 +6713,7 @@ function renderGarcom(){
   const lista = document.getElementById('garcomLista');
   if (!lista) return;
   const hoje = hojeStr();
-  const deHoje = pedidosAdmin.filter(p => pedidoVisivelHoje(p, hoje) && p.status !== 'cancelado');
+  const deHoje = pedidosAdmin.filter(p => pedidoVisivelHoje(p, hoje) && p.status !== 'cancelado' && !(p.status !== 'entregue' && pedidoDeMesaEncerrada(p)));
   deHoje.sort((a,b) => (b.ts || 0) - (a.ts || 0));
   if (pedidoDestaqueGarcom) { const dest = deHoje.find(p => p._key === pedidoDestaqueGarcom); if (!dest || dest.status === 'entregue') pedidoDestaqueGarcom = null; }
   document.getElementById('garcomStatAbertos').textContent = deHoje.filter(p => p.status !== 'entregue').length;
@@ -6882,7 +6941,7 @@ function renderParteView(papel){
   const pp = papelInfo(papel);
   const hoje = hojeStr();
   const destino = papel;
-  const todosHoje = pedidosAdmin.filter(p => pedidoVisivelHoje(p, hoje) && p.status !== 'cancelado' && linhasEntregaPedido(p).some(l => l.destino === destino));
+  const todosHoje = pedidosAdmin.filter(p => pedidoVisivelHoje(p, hoje) && p.status !== 'cancelado' && !pedidoDeMesaEncerrada(p) && linhasEntregaPedido(p).some(l => l.destino === destino));
   // Sai da fila o que o garçom já entregou, mesmo sem marcar pronto aqui.
   const deHoje = todosHoje.filter(p => p.status !== 'entregue' && linhasEntregaPedido(p).some(l => l.destino === destino && l.restante > 0));
   deHoje.sort((a,b) => (b.ts || 0) - (a.ts || 0));
@@ -6975,7 +7034,7 @@ function registrarProntos(){
   const nomes = Object.keys(quantidades);
   if (!nomes.length) { showToast('Digite a quantidade pronta de algum espeto'); return; }
   const hoje = hojeStr();
-  const fila = pedidosAdmin.filter(p => pedidoVisivelHoje(p, hoje) && p.status !== 'cancelado' && p.status !== 'entregue').sort((a,b) => (a.ts || 0) - (b.ts || 0));
+  const fila = pedidosAdmin.filter(p => pedidoVisivelHoje(p, hoje) && p.status !== 'cancelado' && p.status !== 'entregue' && !pedidoDeMesaEncerrada(p)).sort((a,b) => (a.ts || 0) - (b.ts || 0));
   const afetados = [];
   const mesasDestino = [];
   nomes.forEach(nm => {
@@ -7022,7 +7081,7 @@ function registrarProntasCozinha(){
   const nomes = Object.keys(quantidades);
   if (!nomes.length) { showToast('Digite a quantidade pronta de alguma marmita'); return; }
   const hoje = hojeStr();
-  const fila = pedidosAdmin.filter(p => pedidoVisivelHoje(p, hoje) && p.status !== 'cancelado' && p.status !== 'entregue').sort((a,b) => (a.ts || 0) - (b.ts || 0));
+  const fila = pedidosAdmin.filter(p => pedidoVisivelHoje(p, hoje) && p.status !== 'cancelado' && p.status !== 'entregue' && !pedidoDeMesaEncerrada(p)).sort((a,b) => (a.ts || 0) - (b.ts || 0));
   const afetados = [];
   const mesasDestino = [];
   nomes.forEach(nm => {
