@@ -64,9 +64,9 @@ document.addEventListener('DOMContentLoaded',function(){enviarFila();
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
 <title>Camisa 11 Smoke & Grill - Cardápio Digital</title>
-<!-- CAMISA11-VERSAO: 2026-12-22-umtoque-trocar-espeto -->
+<!-- CAMISA11-VERSAO: 2026-12-22-comanda-nova-mesa -->
 <script>/*AUDITORIA-16-12 auto-update + toque cedo (camisa11)*/
-(function(){var VERSAO_ATUAL='2026-12-22-umtoque-trocar-espeto';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
+(function(){var VERSAO_ATUAL='2026-12-22-comanda-nova-mesa';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
 window.__filaToqueCedo=[];window.__toqueCedoPronto=false;
 ['abrirSenhaAdmin','abrirEquipe','abrirQrCardapio','fecharQrCardapio','abrirMinhaConta','abrirMeuPedido','irParaCardapio','irParaAdicionarPessoa','trocarIdentidade','confirmarSenhaAdmin','fecharSenhaAdmin','abrirCart','fecharCart','abrirCheckout','enviarPedido'].forEach(function(n){window[n]=function(){window.__filaToqueCedo.push([n,[].slice.call(arguments)])}});
 function editando(){try{return !!document.querySelector('.overlay.show,.admin-view.show')||!!document.querySelector('input:focus,textarea:focus,select:focus')}catch(e){return false}}
@@ -1968,6 +1968,12 @@ async function _enviarPedidoInterno(){
   if (tipoPedido === 'entrega' && !document.getElementById('enderecoEntrega').value.trim()) {
     showToast('Precisa do endereço de entrega'); return;
   }
+  // Comanda da ocupação atual da mesa: pedido novo depois de fechar/
+  // pagar entra numa comanda nova e não soma o histórico da mesa.
+  let comandaIdPedido = '';
+  if (tipoPedido === 'mesa') {
+    comandaIdPedido = await garantirComandaMesa(document.getElementById('numeroMesa').value, (!modoAdmin && !modoGarcom) ? (document.getElementById('senhaMesaInput').value || '').trim() : '');
+  }
 
   const agora = new Date();
   const dataStr = agora.toLocaleDateString('pt-BR');
@@ -2017,6 +2023,7 @@ async function _enviarPedidoInterno(){
     num: String(Date.now()).slice(-5),
     nome: nome, tipo: tipoPedido,
     mesa: tipoPedido === 'mesa' ? document.getElementById('numeroMesa').value : null,
+    comandaId: tipoPedido === 'mesa' ? (comandaIdPedido || null) : null,
     endereco: tipoPedido === 'entrega' ? document.getElementById('enderecoEntrega').value.trim() : null,
     obs: obs,
     itens: cart.map(i => { const c = CARDAPIO.find(x => x.id === i.baseId); return { nome: nomeJantinhaPorTipo(i.nome, tipoPedido, i.baseId), preco: i.preco, qtd: i.qtd, cat: c ? c.categoria : '' }; }),
@@ -3422,9 +3429,74 @@ function mesasVirada(){
   const hoje = hojeStr();
   return Object.keys(mesasState).filter(n => { const m = mesasState[n]; return m && !m.fechada && m.data && m.data !== hoje; }).sort((a,b) => Number(a) - Number(b));
 }
+// ---------- COMANDA DA MESA (cada ocupação é uma conta separada) ----------
+// Bug corrigido em 22/12/2026: cliente voltava para a mesma mesa, com o
+// mesmo nome e a mesma senha, fazia um pedido novo e a conta somava o
+// pedido antigo que já estava no histórico. Causa: a conta da mesa era
+// "todos os pedidos de hoje daquela mesa", sem separar a ocupação
+// anterior da nova. Agora cada ocupação tem um `comandaId`: ao fechar/
+// pagar a mesa a comanda vai para `historico` e, ao reabrir (mesmo nome,
+// mesma senha, mesmo dia), nasce uma comanda nova zerada. Pedido antigo
+// (sem comandaId, de antes desta correção) entra só se foi feito dentro
+// da janela da comanda atual (abertaEm..fechadaEm) — assim a conta que
+// já estava misturada se separa sozinha ao atualizar, sem apagar nada:
+// o antigo continua no histórico/financeiro, só não soma na conta nova.
+function gerarComandaId(){ return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+function pedidoDaComanda(p, mesa){
+  if (!p || p.tipo !== 'mesa') return false;
+  mesa = mesa || {};
+  if (p.comandaId && mesa.comandaId) return String(p.comandaId) === String(mesa.comandaId);
+  // Sem os dois ids (pedido ou mesa de antes da correção): vale a janela
+  // de tempo da comanda. Sem janela conhecida, mantém o comportamento
+  // antigo (conta tudo de hoje) para não sumir conta aberta.
+  if (mesa.abertaEm) {
+    const ts = Number(p.ts) || 0;
+    if (!ts || ts < Number(mesa.abertaEm)) return false;
+    if (mesa.fechadaEm && ts > Number(mesa.fechadaEm) + 60000) return false;
+    return true;
+  }
+  return true;
+}
+function arquivoComanda(mesa, fechadaEm){
+  mesa = mesa || {};
+  return {
+    comandaId: mesa.comandaId || ('c' + (mesa.fechadaEm || fechadaEm || mesa.abertaEm || Date.now())),
+    abertaEm: mesa.abertaEm || null,
+    fechadaEm: fechadaEm || mesa.fechadaEm || Date.now(),
+    data: mesa.data || hojeStr(),
+    pago: !!mesa.pago,
+    pagoPor: mesa.pagoPor || null,
+    pagamentos: mesa.pagamentos || null
+  };
+}
+function historicoComArquivo(mesa, fechadaEm, extras){
+  const hist = Object.assign({}, (mesa && mesa.historico) || {});
+  const arq = Object.assign(arquivoComanda(mesa, fechadaEm), extras || {});
+  hist[String(arq.comandaId).replace(/[.#$\[\]\/]/g, '_')] = arq;
+  return hist;
+}
 function pedidosDaMesa(n, hoje){
   const mesa = mesasState[String(n)] || {};
-  return pedidosAdmin.filter(p => p && p.tipo === 'mesa' && String(p.mesa) === String(n) && p.status !== 'cancelado' && (p.data === hoje || pedidoAberto(p) || (mesa.data && p.data === mesa.data)));
+  return pedidosAdmin.filter(p => p && p.tipo === 'mesa' && String(p.mesa) === String(n) && p.status !== 'cancelado' && (p.data === hoje || pedidoAberto(p) || (mesa.data && p.data === mesa.data)) && pedidoDaComanda(p, mesa));
+}
+function pedidosDaMesaCiclo(n, ciclo){
+  return pedidosAdmin.filter(p => p && p.tipo === 'mesa' && String(p.mesa) === String(n) && p.status !== 'cancelado' && pedidoDaComanda(p, ciclo || {}));
+}
+// Comandas encerradas de hoje (arquivadas + a atual se estiver fechada),
+// para o histórico do garçom continuar mostrando a conta anterior mesmo
+// depois que a mesa reabriu para outro cliente/pedido novo.
+function ciclosHistoricoMesa(n, hoje){
+  const m = mesasState[String(n)] || {};
+  const ciclos = [];
+  Object.values(m.historico || {}).forEach(h => {
+    if (!h) return;
+    const dia = h.data || (h.fechadaEm ? new Date(h.fechadaEm).toLocaleDateString('pt-BR') : '');
+    if (dia === hoje) ciclos.push(h);
+  });
+  if (m.fechada && m.data === hoje && !ciclos.some(c => (c.comandaId && m.comandaId && String(c.comandaId) === String(m.comandaId)) || (!c.comandaId && c.fechadaEm === m.fechadaEm))) {
+    ciclos.push(arquivoComanda(m, m.fechadaEm));
+  }
+  return ciclos;
 }
 // Uma mesa FECHADA só continua visível se precisa de atenção: conta
 // pedida ou pedido de hoje ainda aberto. Mesa fechada por pagamento
@@ -3578,7 +3650,7 @@ async function encerrarVirada(){
         for (const p of daMesa) { try { await fbRef.child(p._key).update(updateMoverDataPedido(p, hoje)); } catch(e){} }
       }
       const ref = getMesasRef();
-      if (ref) for (const n of mesas) { try { await ref.child(n).set({ data: hoje, fechada: true, fechadaEm: Date.now() }); } catch(e){} }
+      if (ref) for (const n of mesas) { const mVirada = mesasState[n] || {}; const fVirada = Date.now(); try { await ref.child(n).update({ data: hoje, fechada: true, fechadaEm: fVirada, senha: null, contaPedida: false, contaPedidaPor: null, contaPedidaEm: null, contaIndoPor: null, contaIndoEm: null, historico: historicoComArquivo(mVirada, fVirada, { data: hoje }) }); } catch(e){} }
     }
   } catch(e){}
   pend.forEach(p => { p.status = 'entregue'; });
@@ -3609,7 +3681,7 @@ async function reiniciarDia(){
     if (initFirebase()) {
       for (const p of alvos) { try { await fbRef.child(p._key).remove(); } catch(e){} }
       const refMesas = getMesasRef();
-      if (refMesas) for (const n of mesasAbertas) { try { await refMesas.child(n).set({ data: hoje, fechada: true, fechadaEm: Date.now() }); } catch(e){} }
+      if (refMesas) for (const n of mesasAbertas) { try { await refMesas.child(n).update({ data: hoje, fechada: true, fechadaEm: Date.now(), senha: null, pagamentos: null, pago: null, pagoPor: null, contaPedida: false, contaPedidaPor: null, contaPedidaEm: null, contaIndoPor: null, contaIndoEm: null }); } catch(e){} }
       const refVirada = (typeof viradaRef !== 'undefined' && viradaRef) || viradaRefGet();
       if (refVirada) { try { await refVirada.child(chaveDiaVirada()).remove(); } catch(e){} }
     }
@@ -3617,7 +3689,7 @@ async function reiniciarDia(){
   // Atualização local imediata (o child_removed também sincroniza).
   const chavesAlvo = new Set(alvos.map(p => p._key));
   pedidosAdmin = pedidosAdmin.filter(p => !chavesAlvo.has(p._key));
-  mesasAbertas.forEach(n => { if (mesasState[n]) mesasState[n] = { data: hoje, fechada: true, fechadaEm: Date.now() }; });
+  mesasAbertas.forEach(n => { if (mesasState[n]) mesasState[n] = Object.assign({}, mesasState[n], { data: hoje, fechada: true, fechadaEm: Date.now(), senha: null, pagamentos: null, pago: null, pagoPor: null, contaPedida: false }); });
   viradaDecisaoHoje = null; _viradaMostrada = '';
   showToast('Pedidos de hoje apagados — dia reiniciado 👍');
   renderAdmin(); renderMesasAdmin(); if (papelAtivo) renderEquipe(); renderAlertaVirada(); atualizarVistasCliente();
@@ -3718,6 +3790,78 @@ function limparNomeSePedidosFinalizados(){
 }
 
 // ---------- SENHA DA MESA (cliente) ----------
+// Garante a comanda certa antes de qualquer pedido de mesa (cliente,
+// garçom ou admin) e devolve o comandaId que vai gravado no pedido:
+// - mesa fechada/encerrada (histórico): arquiva a comanda anterior e
+//   abre uma NOVA zerada — mesmo nome/senha/mesa não soma o antigo;
+// - conta já toda paga mas mesa não encerrada: arquiva e abre nova;
+// - mesa aberta sem comandaId (de antes da correção): ganha um id sem
+//   mexer no abertaEm, para a conta em andamento continuar a mesma;
+// - mesa aberta normal: mantém a comanda (pedidos da mesma ocupação
+//   continuam somando, como deve ser).
+// Transação no nó da mesa: dois celulares ao mesmo tempo não criam duas
+// comandas nem perdem contaPedida/pagamentos um do outro.
+async function garantirComandaMesa(n, senhaDigitada){
+  const ref = getMesasRef();
+  if (!ref || !n) return '';
+  try {
+    const snap = await ref.child(n).once('value');
+    const mesaAntes = snap.val() || null;
+    // Conta toda paga (e ainda não encerrada) também encerra o ciclo:
+    // o próximo pedido é uma comanda nova, o pago fica no histórico.
+    let contaPaga = false;
+    if (mesaAntes && !mesaAntes.fechada && mesaAntes.pagamentos) {
+      let pedidosCiclo = [];
+      if (typeof pedidosAdmin !== 'undefined' && pedidosAdmin.length) {
+        pedidosCiclo = pedidosAdmin.filter(p => p && p.tipo === 'mesa' && String(p.mesa) === String(n) && p.status !== 'cancelado' && pedidoDaComanda(p, mesaAntes));
+      } else if (initFirebase()) {
+        const snapPed = await fbRef.orderByChild('ts').limitToLast(300).once('value');
+        snapPed.forEach(ch => { const p = ch.val(); if (p && p.tipo === 'mesa' && String(p.mesa) === String(n) && p.status !== 'cancelado' && pedidoDaComanda(p, mesaAntes)) pedidosCiclo.push(p); });
+      }
+      const totalCiclo = pedidosCiclo.reduce((s, p) => s + (Number(p.total) || 0), 0);
+      const pagoCiclo = Object.values(mesaAntes.pagamentos || {}).reduce((s, x) => s + (Number(x && x.valor) || 0), 0);
+      contaPaga = pedidosCiclo.length > 0 && totalCiclo > 0 && pagoCiclo >= totalCiclo - 0.005;
+    }
+    const agora = Date.now();
+    const novoId = gerarComandaId();
+    const resultado = await ref.child(n).transaction(m => {
+      if (!m) {
+        const nova = { data: hojeStr(), abertaEm: agora, comandaId: novoId };
+        if (senhaDigitada) nova.senha = senhaDigitada;
+        return nova;
+      }
+      if (m.fechada) {
+        // Reabertura: a comanda encerrada fica arquivada no histórico e
+        // a nova nasce zerada (sem pagamento/conta pedida da anterior).
+        m.historico = historicoComArquivo(m, m.fechadaEm || agora);
+        m.fechada = null; m.fechadaEm = null;
+        m.contaPedida = false; m.contaPedidaPor = null; m.contaPedidaEm = null;
+        m.contaIndoPor = null; m.contaIndoEm = null;
+        m.pagamentos = null; m.pago = null; m.pagoPor = null;
+        m.data = hojeStr(); m.abertaEm = agora; m.comandaId = novoId;
+        if (senhaDigitada) m.senha = senhaDigitada;
+        return m;
+      }
+      if (contaPaga && m.pagamentos) {
+        m.historico = historicoComArquivo(m, agora, { pago: true });
+        m.contaPedida = false; m.contaPedidaPor = null; m.contaPedidaEm = null;
+        m.contaIndoPor = null; m.contaIndoEm = null;
+        m.pagamentos = null; m.pago = null; m.pagoPor = null;
+        m.data = hojeStr(); m.abertaEm = agora; m.comandaId = novoId;
+        if (senhaDigitada && !m.senha) m.senha = senhaDigitada;
+        return m;
+      }
+      if (!m.comandaId) m.comandaId = novoId;
+      if (!m.abertaEm) m.abertaEm = agora;
+      if (!m.data) m.data = hojeStr();
+      if (senhaDigitada && !m.senha) m.senha = senhaDigitada;
+      return m;
+    });
+    const mesaDepois = (resultado && resultado.snapshot) ? resultado.snapshot.val() : null;
+    if (mesaDepois) mesasState[String(n)] = mesaDepois;
+    return (mesaDepois && mesaDepois.comandaId) || '';
+  } catch(e){ return ''; }
+}
 async function verificarSenhaMesa(){
   const n = document.getElementById('numeroMesa').value;
   const digitada = (document.getElementById('senhaMesaInput').value || '').trim();
@@ -3727,31 +3871,23 @@ async function verificarSenhaMesa(){
     const snap = await ref.child(n).once('value');
     const mesa = snap.val();
     if (mesa && mesa.senha && !mesa.fechada) {
-      if (digitada === mesa.senha) { salvarSessaoMesaLocal(n, digitada); return true; }
-      showToast('Senha da mesa errada. Pergunta para quem está na mesa.');
-      return false;
-    }
-    if (mesa && mesa.fechada) {
-      // Mesa fechada (ex.: "Reiniciar o dia" ou virada): só reabre com a
-      // senha certa, se tem senha. Sem senha, reabre sozinha para o
-      // próximo cliente — não há senha para conferir. Senha errada recusa.
-      if (mesa.senha && digitada !== mesa.senha) {
+      if (digitada !== mesa.senha) {
         showToast('Senha da mesa errada. Pergunta para quem está na mesa.');
         return false;
       }
-      const upd = { fechada: null, fechadaEm: null, contaPedida: false, contaPedidaPor: null, contaPedidaEm: null, contaIndoPor: null, contaIndoEm: null, data: hojeStr(), abertaEm: Date.now() };
-      if (digitada) upd.senha = digitada;
-      await ref.child(n).update(upd);
+      await garantirComandaMesa(n, digitada);
       salvarSessaoMesaLocal(n, digitada);
-      if (digitada) showToast('Senha da Mesa ' + n + ' criada: ' + digitada + ' — passa para quem está com você');
       return true;
     }
-    if (digitada) {
-      const upd = { senha: digitada, data: hojeStr(), abertaEm: Date.now() };
-      await ref.child(n).update(upd);
-      salvarSessaoMesaLocal(n, digitada);
-      showToast('Senha da Mesa ' + n + ' criada: ' + digitada + ' — passa para quem está com você');
+    if (mesa && mesa.fechada && mesa.senha && digitada !== mesa.senha) {
+      // Mesa fechada com senha guardada: só reabre com a senha certa.
+      showToast('Senha da mesa errada. Pergunta para quem está na mesa.');
+      return false;
     }
+    const tinhaSenha = !!(mesa && mesa.senha);
+    await garantirComandaMesa(n, digitada);
+    salvarSessaoMesaLocal(n, digitada);
+    if (digitada && !tinhaSenha) showToast('Senha da Mesa ' + n + ' criada: ' + digitada + ' — passa para quem está com você');
     return true;
   } catch(e){ return true; }
 }
@@ -3869,7 +4005,7 @@ function renderMeuPedido(){
   const res = document.getElementById('meuPedidoResultado');
   if (!res || !nome) return;
   if (!_clienteCarregado) { res.innerHTML = '<div class="admin-empty">Buscando seu pedido...</div>'; return; }
-  const meus = pedidosCliente.filter(p => p && pedidoVisivelHoje(p, hojeStr()) && (p.nome || '').trim().toLowerCase() === nome.toLowerCase() && p.status !== 'cancelado');
+  const meus = pedidosCliente.filter(p => p && pedidoVisivelHoje(p, hojeStr()) && (p.nome || '').trim().toLowerCase() === nome.toLowerCase() && p.status !== 'cancelado' && (p.tipo !== 'mesa' || !mesasState[String(p.mesa)] || pedidoDaComanda(p, mesasState[String(p.mesa)])));
   const emAndamento = p => p.status === 'novo' || p.status === 'preparo' || p.status === 'pronto';
   meus.sort((a,b) => {
     const aa = emAndamento(a) ? 0 : 1, bb = emAndamento(b) ? 0 : 1;
@@ -3895,7 +4031,7 @@ function renderMinhaConta(){
   const footer = document.getElementById('minhaContaFooter');
   if (!atual || !res) return;
   if (!_clienteCarregado) { res.innerHTML = '<div class="admin-empty">Buscando sua conta...</div>'; return; }
-  const meus = pedidosCliente.filter(p => p && pedidoVisivelHoje(p, hojeStr()) && String(p.mesa) === String(atual.mesa) && (p.nome || '').trim().toLowerCase() === atual.nome.toLowerCase() && p.status !== 'cancelado');
+  const meus = pedidosCliente.filter(p => p && pedidoVisivelHoje(p, hojeStr()) && String(p.mesa) === String(atual.mesa) && (p.nome || '').trim().toLowerCase() === atual.nome.toLowerCase() && p.status !== 'cancelado' && pedidoDaComanda(p, mesasState[String(atual.mesa)] || {}));
   meus.sort((a,b) => (a.ts || 0) - (b.ts || 0));
   if (!meus.length) {
     res.innerHTML = '<div class="admin-empty">Nada encontrado para <b>' + escapeHtml(atual.nome) + '</b> na Mesa ' + atual.mesa + ' hoje.</div>';
@@ -3934,7 +4070,7 @@ function renderPedidoMesa(){
   const tituloMesa = document.getElementById('pedidoMesaTitulo');
   if (tituloMesa) tituloMesa.textContent = '🪑 Pedido da Mesa ' + atual.mesa + ((mv && mv.fechada) ? ' — encerrada' : '');
   if (!_clienteCarregado) { box.innerHTML = '<div class="admin-empty">Buscando o pedido da mesa...</div>'; footer.style.display = 'none'; return; }
-  const pedidosMesa = pedidosCliente.filter(p => p && p.tipo === 'mesa' && String(p.mesa) === String(atual.mesa) && p.status !== 'cancelado' && (p.data === hoje || pedidoAberto(p) || (mv.data && p.data === mv.data)));
+  const pedidosMesa = pedidosCliente.filter(p => p && p.tipo === 'mesa' && String(p.mesa) === String(atual.mesa) && p.status !== 'cancelado' && (p.data === hoje || pedidoAberto(p) || (mv.data && p.data === mv.data)) && pedidoDaComanda(p, mv));
   pedidosMesa.sort((a,b) => (a.ts || 0) - (b.ts || 0));
   const chipsPessoas = htmlPessoasChips();
   if (!pedidosMesa.length) {
@@ -4211,7 +4347,8 @@ function atualizarHistoricoFab(){
   const fab = document.getElementById('historicoFab');
   if (!fab) return;
   const hoje = hojeStr();
-  const fechadas = Object.keys(mesasState).filter(n => { const m = mesasState[n]; return m && m.data === hoje && m.fechada; }).length;
+  let fechadas = 0;
+  Object.keys(mesasState).forEach(n => { ciclosHistoricoMesa(n, hoje).forEach(c => { if (pedidosDaMesaCiclo(n, c).length) fechadas++; }); });
   const badge = document.getElementById('historicoFabNum');
   if (badge) badge.textContent = fechadas;
 }
@@ -4428,7 +4565,8 @@ async function encerrarMesaPaga(){
   const pedidosMesa = todosMesaPaga.filter(p => p.status !== 'entregue');
   try {
     const mesa = mesasState[d.n] || {};
-    if (ref) await ref.child(d.n).set({ data: hoje, fechada: true, fechadaEm: Date.now(), pago: true, pagoPor: garcomLogado || 'admin', pagamentos: mesa.pagamentos || null });
+    const fechadaEmPaga = Date.now();
+    if (ref) await ref.child(d.n).update({ data: hoje, fechada: true, fechadaEm: fechadaEmPaga, pago: true, pagoPor: garcomLogado || 'admin', pagamentos: mesa.pagamentos || null, senha: null, contaPedida: false, contaPedidaPor: null, contaPedidaEm: null, contaIndoPor: null, contaIndoEm: null, historico: historicoComArquivo(mesa, fechadaEmPaga, { data: hoje, pago: true, pagoPor: garcomLogado || 'admin' }) });
     if (initFirebase()) {
       for (const p of pedidosMesa) { try { await fbRef.child(p._key).update({ status: 'entregue' }); } catch(e){} }
       for (const p of todosMesaPaga) { try { await fbRef.child(p._key).update(updateMoverDataPedido(p, hoje)); } catch(e){} }
@@ -4454,14 +4592,25 @@ function renderHistoricoGarcom(){
   const box = document.getElementById('historicoGarcomConteudo');
   if (!box) return;
   const hoje = hojeStr();
-  const fechadas = Object.keys(mesasState).filter(n => { const m = mesasState[n]; return m && m.data === hoje && m.fechada; }).sort((a,b) => Number(a) - Number(b));
-  if (!fechadas.length) { box.innerHTML = '<div class="admin-empty">Nenhuma conta encerrada hoje ainda.<br>Quando uma mesa fechar, ela aparece aqui.</div>'; return; }
-  box.innerHTML = fechadas.map(n => {
-    const pedidosMesa = pedidosDaMesa(n, hoje);
+  // Cada comanda encerrada é um cartão: a mesa pode ter fechado e
+  // reaberto no mesmo dia (pedido novo) sem a conta antiga sumir daqui
+  // nem somar na conta nova.
+  const cartoes = [];
+  Object.keys(mesasState).sort((a,b) => Number(a) - Number(b)).forEach(n => {
+    ciclosHistoricoMesa(n, hoje).forEach(ciclo => {
+      const pedidosCiclo = pedidosDaMesaCiclo(n, ciclo);
+      if (pedidosCiclo.length) cartoes.push({ n: n, ciclo: ciclo, pedidosMesa: pedidosCiclo });
+    });
+  });
+  cartoes.sort((a,b) => (b.ciclo.fechadaEm || 0) - (a.ciclo.fechadaEm || 0));
+  if (!cartoes.length) { box.innerHTML = '<div class="admin-empty">Nenhuma conta encerrada hoje ainda.<br>Quando uma mesa fechar, ela aparece aqui.</div>'; return; }
+  box.innerHTML = cartoes.map(cartao => {
+    const n = cartao.n;
+    const pedidosMesa = cartao.pedidosMesa;
     const pessoas = {};
     pedidosMesa.forEach(p => { const nome = ((p.nome || '').trim() || 'Sem nome'); if (!pessoas[nome]) pessoas[nome] = { total: 0 }; pessoas[nome].total += (p.total || 0); });
     const totalMesa = Object.values(pessoas).reduce((s, x) => s + x.total, 0);
-    const m = mesasState[n] || {};
+    const m = cartao.ciclo || {};
     const hora = m.fechadaEm ? new Date(m.fechadaEm).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' }) : '';
     let html = '<div class="pedido-card"><div class="pedido-head"><div><div class="pedido-num">🪑 Mesa ' + n + '</div>' +
       '<div class="pedido-hora">Encerrada' + (hora ? ' às ' + hora : '') + ' · ' + Object.keys(pessoas).length + ' pessoa(s)</div></div>' +
@@ -4817,7 +4966,10 @@ async function fecharMesa(n){
   const okFechar = await pedirConfirmacao('Fechar a Mesa ' + n + '?', faltaMesaFechar > 0.005 ? 'Ainda falta ' + formatMoney(faltaMesaFechar) + ' para pagar nesta mesa. Fechar mesmo assim?' : 'A conta está paga. Fechar a mesa e liberar para o próximo cliente?', 'Sim, fechar mesa');
   if (!okFechar) return;
   try {
-    if (ref) await ref.child(n).set({ data: hoje, fechada: true, fechadaEm: Date.now() });
+    const mesaFechar = mesasState[n] || {};
+    const fechadaEmFechar = Date.now();
+    const pagoFechar = todosMesaFechar.length > 0 && faltaMesaFechar <= 0.005;
+    if (ref) await ref.child(n).update({ data: hoje, fechada: true, fechadaEm: fechadaEmFechar, pago: pagoFechar || null, pagamentos: mesaFechar.pagamentos || null, senha: null, contaPedida: false, contaPedidaPor: null, contaPedidaEm: null, contaIndoPor: null, contaIndoEm: null, historico: historicoComArquivo(mesaFechar, fechadaEmFechar, { data: hoje, pago: pagoFechar }) });
     if (initFirebase()) {
       for (const p of pedidosMesa) { try { await fbRef.child(p._key).update({ status: 'entregue' }); } catch(e){} }
       for (const p of todosMesaFechar) { try { await fbRef.child(p._key).update(updateMoverDataPedido(p, hoje)); } catch(e){} }
@@ -4990,11 +5142,18 @@ function irParaIdentidadeMesa(){
 async function nomeJaExisteNaMesa(mesa, nome){
   if (!initFirebase()) return false;
   try {
-    const snap = await fbRef.orderByChild('ts').limitToLast(300).once('value');
+    const refMesas = getMesasRef();
+    const resultados = await Promise.all([
+      fbRef.orderByChild('ts').limitToLast(300).once('value'),
+      refMesas ? refMesas.child(mesa).once('value') : Promise.resolve(null)
+    ]);
+    const estadoMesa = (resultados[1] && resultados[1].val()) || mesasState[String(mesa)] || {};
     let existe = false;
-    snap.forEach(ch => {
+    resultados[0].forEach(ch => {
       const p = ch.val();
-      if (p && pedidoVisivelHoje(p, hojeStr()) && String(p.mesa) === String(mesa) && (p.nome || '').trim().toLowerCase() === nome.toLowerCase() && p.status !== 'cancelado') existe = true;
+      // Só a comanda atual: nome igual numa conta já encerrada (histórico)
+      // não é duplicado — é o cliente voltando, comanda nova zerada.
+      if (p && pedidoVisivelHoje(p, hojeStr()) && String(p.mesa) === String(mesa) && (p.nome || '').trim().toLowerCase() === nome.toLowerCase() && p.status !== 'cancelado' && pedidoDaComanda(p, estadoMesa)) existe = true;
     });
     return existe;
   } catch(e){ return false; }
