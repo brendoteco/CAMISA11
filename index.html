@@ -64,9 +64,9 @@ document.addEventListener('DOMContentLoaded',function(){enviarFila();
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
 <title>Camisa 11 Smoke & Grill - Cardápio Digital</title>
-<!-- CAMISA11-VERSAO: 2026-12-22-comanda-nova-mesa -->
+<!-- CAMISA11-VERSAO: 2026-12-22-historico-cliente-oculto -->
 <script>/*AUDITORIA-16-12 auto-update + toque cedo (camisa11)*/
-(function(){var VERSAO_ATUAL='2026-12-22-comanda-nova-mesa';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
+(function(){var VERSAO_ATUAL='2026-12-22-historico-cliente-oculto';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
 window.__filaToqueCedo=[];window.__toqueCedoPronto=false;
 ['abrirSenhaAdmin','abrirEquipe','abrirQrCardapio','fecharQrCardapio','abrirMinhaConta','abrirMeuPedido','irParaCardapio','irParaAdicionarPessoa','trocarIdentidade','confirmarSenhaAdmin','fecharSenhaAdmin','abrirCart','fecharCart','abrirCheckout','enviarPedido'].forEach(function(n){window[n]=function(){window.__filaToqueCedo.push([n,[].slice.call(arguments)])}});
 function editando(){try{return !!document.querySelector('.overlay.show,.admin-view.show')||!!document.querySelector('input:focus,textarea:focus,select:focus')}catch(e){return false}}
@@ -3973,6 +3973,38 @@ function atualizarVistasCliente(){
   if (document.getElementById('pedidoMesaOverlay') && document.getElementById('pedidoMesaOverlay').classList.contains('show') && window._pedidoMesaAtual) renderPedidoMesa();
   atualizarMesaFab();
 }
+// ---------- HISTÓRICO DO CLIENTE: escondido até ele pedir ----------
+// Pedido já entregue é histórico e NÃO aparece para o cliente (confunde:
+// parece pedido novo / cobrança nova). Na tela do cliente fica só o
+// pedido em andamento e o total a pagar; o histórico dele só abre se ele
+// tocar em "Ver meu histórico" — e volta a esconder ao reabrir a tela.
+// Vale nas 3 telas do cliente: Meu pedido, Minha conta e Pedido da Mesa
+// (nesta, o botão abre só o histórico dele, não o das outras pessoas).
+// Equipe (garçom/admin) continua vendo tudo, como antes.
+let _historicoClienteAberto = { meuPedido: false, minhaConta: false, pedidoMesa: false };
+function pedidoHistoricoCliente(p){ return !!p && p.status === 'entregue'; }
+function botaoHistoricoCliente(view, qtd){
+  if (!qtd) return '';
+  const aberto = !!_historicoClienteAberto[view];
+  return '<button class="btn-mini" style="width:100%;margin-top:12px;" onclick="alternarHistoricoCliente(\'' + view + '\')">' +
+    (aberto ? '🙈 Esconder meu histórico' : '📜 Ver meu histórico (' + qtd + (qtd === 1 ? ' pedido já entregue' : ' pedidos já entregues') + ')') + '</button>';
+}
+function alternarHistoricoCliente(view){
+  _historicoClienteAberto[view] = !_historicoClienteAberto[view];
+  if (view === 'meuPedido') renderMeuPedido();
+  else if (view === 'minhaConta') renderMinhaConta();
+  else if (view === 'pedidoMesa') renderPedidoMesa();
+}
+function cabecalhoHistoricoCliente(nota){
+  return '<div style="margin-top:14px;border-top:1px dashed var(--line);padding-top:12px;">' +
+    '<div style="font-weight:800;font-size:14px;">📜 Meu histórico — pedidos já entregues</div>' +
+    '<div style="font-size:12px;color:var(--ash);line-height:1.5;margin:4px 0 10px;">' + nota + '</div>';
+}
+function itensPedidoClienteHtml(p){
+  let h = '';
+  (p.itens || []).forEach(i => { h += '<div style="font-size:13px;">' + i.qtd + 'x ' + escapeHtml(i.nome) + ' — ' + formatMoney(i.preco * i.qtd) + '</div>'; });
+  return h;
+}
 // ---------- MEU PEDIDO (cliente acompanha ao vivo) ----------
 function abrirMeuPedido(){
   let nome = '';
@@ -3984,6 +4016,7 @@ function abrirMeuPedido(){
   // Nome travado na sessão: o acompanhamento é da pessoa ativa.
   document.getElementById('meuPedidoNome').readOnly = !!nome;
   document.getElementById('meuPedidoResultado').innerHTML = '';
+  _historicoClienteAberto.meuPedido = false;
   document.getElementById('meuPedidoOverlay').classList.add('show');
   window._meuPedidoNome = nome;
   iniciarEscutaCliente();
@@ -3996,6 +4029,7 @@ function verMeuPedido(){
   if (!res) return;
   if (!nome) { res.innerHTML = '<div class="admin-empty">Digite seu nome igual ao do pedido.</div>'; return; }
   window._meuPedidoNome = nome;
+  _historicoClienteAberto.meuPedido = false;
   if (!initFirebase()) { res.innerHTML = '<div class="admin-empty">Sem conexão para buscar seu pedido agora.</div>'; return; }
   iniciarEscutaCliente();
   renderMeuPedido();
@@ -4013,15 +4047,30 @@ function renderMeuPedido(){
     return (b.ts || 0) - (a.ts || 0);
   });
   if (!meus.length) { res.innerHTML = '<div class="admin-empty">Nada encontrado para <b>' + escapeHtml(nome) + '</b> hoje.</div>'; return; }
-  let html = '';
-  meus.forEach(p => {
+  const atuais = meus.filter(p => !pedidoHistoricoCliente(p));
+  const historico = meus.filter(p => pedidoHistoricoCliente(p));
+  const cardPedido = p => {
     const tipoTxt = p.tipo === 'mesa' ? '🪑 Mesa ' + (p.mesa || '') : p.tipo === 'entrega' ? '🛵 Entrega' : '📦 Retirada';
-    html += '<div style="margin-bottom:14px;border-bottom:1px solid var(--line);padding-bottom:10px;"><div style="font-size:12px;color:var(--ash);">Pedido #' + (p.num || '') + ' · ' + tipoTxt + ' · ' + (p.hora || '') + '</div>';
-    if (htmlCronometroPedido(p)) html += '<div style="font-size:13px;margin:4px 0;color:var(--ash);">Tempo de espera: ' + htmlCronometroPedido(p) + '</div>';
-    html += statusClientePedido(p);
-    (p.itens || []).forEach(i => { html += '<div style="font-size:13px;">' + i.qtd + 'x ' + escapeHtml(i.nome) + ' — ' + formatMoney(i.preco * i.qtd) + '</div>'; });
-    html += '<div style="font-size:13px;font-weight:800;margin-top:4px;">Total: ' + formatMoney(p.total || 0) + '</div></div>';
-  });
+    let h = '<div style="margin-bottom:14px;border-bottom:1px solid var(--line);padding-bottom:10px;"><div style="font-size:12px;color:var(--ash);">Pedido #' + (p.num || '') + ' · ' + tipoTxt + ' · ' + (p.hora || '') + '</div>';
+    if (!pedidoHistoricoCliente(p) && htmlCronometroPedido(p)) h += '<div style="font-size:13px;margin:4px 0;color:var(--ash);">Tempo de espera: ' + htmlCronometroPedido(p) + '</div>';
+    h += statusClientePedido(p);
+    h += itensPedidoClienteHtml(p);
+    h += '<div style="font-size:13px;font-weight:800;margin-top:4px;">Total: ' + formatMoney(p.total || 0) + '</div></div>';
+    return h;
+  };
+  let html = '';
+  if (atuais.length) {
+    html += '<div style="font-weight:800;font-size:14px;margin-bottom:10px;">⏳ Pedido em andamento</div>';
+    atuais.forEach(p => { html += cardPedido(p); });
+  } else {
+    html += '<div class="admin-empty">Nenhum pedido em andamento agora.</div>';
+  }
+  html += botaoHistoricoCliente('meuPedido', historico.length);
+  if (_historicoClienteAberto.meuPedido && historico.length) {
+    html += cabecalhoHistoricoCliente('São pedidos que já foram entregues — não são um pedido novo.');
+    historico.forEach(p => { html += cardPedido(p); });
+    html += '</div>';
+  }
   res.innerHTML = html;
 }
 // ---------- MINHA CONTA (render ao vivo a partir de pedidosCliente) ----------
@@ -4038,15 +4087,27 @@ function renderMinhaConta(){
     footer.style.display = 'none';
     return;
   }
-  let total = 0, html = '';
-  meus.forEach(p => {
-    total += (p.total || 0);
-    html += '<div style="margin-bottom:10px;"><div style="font-size:12px;color:var(--ash);">' + (p.hora || '') + ' · ' + statusLabel(p.status) + '</div>';
-    html += statusClientePedido(p);
-    (p.itens || []).forEach(i => { html += '<div style="font-size:13px;">' + i.qtd + 'x ' + escapeHtml(i.nome) + ' — ' + formatMoney(i.preco * i.qtd) + '</div>'; });
-    html += '</div>';
-  });
+  let total = 0;
+  meus.forEach(p => { total += (p.total || 0); });
+  const atuais = meus.filter(p => !pedidoHistoricoCliente(p));
+  const historico = meus.filter(p => pedidoHistoricoCliente(p));
+  const blocoPedido = p => '<div style="margin-bottom:10px;"><div style="font-size:12px;color:var(--ash);">' + (p.hora || '') + ' · ' + statusLabel(p.status) + '</div>' +
+    statusClientePedido(p) + itensPedidoClienteHtml(p) + '</div>';
+  let html = '';
+  if (atuais.length) {
+    html += '<div style="font-weight:800;font-size:14px;margin-bottom:10px;">⏳ Pedido em andamento</div>';
+    atuais.forEach(p => { html += blocoPedido(p); });
+  } else {
+    html += '<div class="admin-empty">Nenhum pedido em andamento agora.</div>';
+  }
   html += '<div class="pedido-total"><span>Você vai pagar</span><span>' + formatMoney(total) + '</span></div>';
+  if (historico.length) html += '<div style="font-size:12px;color:var(--ash);line-height:1.5;margin-top:6px;">O total acima já inclui os pedidos já entregues desta conta.</div>';
+  html += botaoHistoricoCliente('minhaConta', historico.length);
+  if (_historicoClienteAberto.minhaConta && historico.length) {
+    html += cabecalhoHistoricoCliente('Já está incluído no total acima — não é cobrança nova.');
+    historico.forEach(p => { html += blocoPedido(p); });
+    html += '</div>';
+  }
   res.innerHTML = html;
   footer.style.display = 'block';
 }
@@ -4101,13 +4162,31 @@ function renderPedidoMesa(){
     const ehVoce = atual.nome && nome.toLowerCase() === atual.nome.toLowerCase();
     const est = estadoPagamentoPessoa(nome, g.total, pgMesa, totalMesa);
     html += '<div style="margin-bottom:12px;"><div style="font-weight:800;font-size:14px;color:' + corPessoa(idx) + ';">👤 ' + escapeHtml(nome) + (ehVoce ? ' (você)' : '') + ' <span style="float:right;">' + seloPagoHtml(est) + '</span></div>';
-    g.pedidos.forEach(p => {
-      html += statusClientePedido(p);
-      (p.itens || []).forEach(i => { html += '<div style="font-size:13px;">' + i.qtd + 'x ' + escapeHtml(i.nome) + ' — ' + formatMoney(i.preco * i.qtd) + '</div>'; });
-    });
+    const atuaisPessoa = g.pedidos.filter(p => !pedidoHistoricoCliente(p));
+    if (atuaisPessoa.length) {
+      atuaisPessoa.forEach(p => {
+        html += statusClientePedido(p);
+        html += itensPedidoClienteHtml(p);
+      });
+    } else {
+      html += '<div style="font-size:12.5px;color:var(--ash);">Sem pedido em andamento</div>';
+    }
     html += '<div style="font-size:15px;font-weight:800;color:#ff5252;margin:4px 0 8px;">Total: ' + formatMoney(g.total) + '</div></div>';
   });
   html += '<div class="pedido-total"><span>Total da mesa</span><span>' + formatMoney(totalMesa) + '</span></div>';
+  const historicoMeu = pedidosMesa.filter(p => pedidoHistoricoCliente(p) && atual.nome && (p.nome || '').trim().toLowerCase() === atual.nome.toLowerCase())
+    .sort((a,b) => (b.ts || 0) - (a.ts || 0));
+  html += botaoHistoricoCliente('pedidoMesa', historicoMeu.length);
+  if (_historicoClienteAberto.pedidoMesa && historicoMeu.length) {
+    html += cabecalhoHistoricoCliente('Pedidos seus já entregues nesta mesa. Já estão incluídos no seu total e no total da mesa — não é cobrança nova.');
+    historicoMeu.forEach(p => {
+      html += '<div style="margin-bottom:10px;"><div style="font-size:12px;color:var(--ash);">' + (p.hora || '') + ' · ' + statusLabel(p.status) + '</div>';
+      html += statusClientePedido(p);
+      html += itensPedidoClienteHtml(p);
+      html += '<div style="font-size:13px;font-weight:800;margin-top:4px;">Total: ' + formatMoney(p.total || 0) + '</div></div>';
+    });
+    html += '</div>';
+  }
   if (contaPedida) html += '<div style="margin-top:12px;font-size:17px;font-weight:800;color:#052e00;background:#4be38a;border-radius:10px;padding:10px 12px;text-align:center;">🧾 Conta já pedida — ' + (contaIndoPor ? 'o garçom ' + escapeHtml(contaIndoPor) + ' está a caminho!' : 'o garçom está a caminho!') + '</div>';
   box.innerHTML = html;
   footer.style.display = 'block';
@@ -4128,6 +4207,7 @@ function abrirMinhaConta(){
   // Nome travado na sessão: a consulta é da pessoa ativa.
   document.getElementById('minhaContaNome').readOnly = !!sess.nome;
   document.getElementById('minhaContaResultado').innerHTML = '';
+  _historicoClienteAberto.minhaConta = false;
   document.getElementById('minhaContaFooter').style.display = 'none';
   document.getElementById('minhaContaOverlay').classList.add('show');
 }
@@ -4141,6 +4221,7 @@ async function verMinhaConta(){
   if (!nome) { showToast('Digite seu nome igual ao do pedido'); return; }
   if (!initFirebase()) { res.innerHTML = '<div class="admin-empty">Sem conexão para buscar sua conta agora.</div>'; return; }
   window._minhaContaAtual = { mesa: mesa, nome: nome };
+  _historicoClienteAberto.minhaConta = false;
   iniciarEscutaCliente();
   renderMinhaConta();
 }
@@ -4768,6 +4849,7 @@ function atualizarMesaFab(){
 }
 
 async function abrirPedidoMesa(){
+  _historicoClienteAberto.pedidoMesa = false;
   const sess = sessaoMesaLocal();
   let mesa = null;
   try { mesa = new URLSearchParams(location.search).get('mesa') || sess.mesa || (ultimaMesaFechada() || {}).mesa; } catch(e){}
