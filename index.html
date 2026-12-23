@@ -64,9 +64,9 @@ document.addEventListener('DOMContentLoaded',function(){enviarFila();
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
 <title>Camisa 11 Smoke & Grill - Cardápio Digital</title>
-<!-- CAMISA11-VERSAO: 2026-12-22-editar-pedido-admin -->
+<!-- CAMISA11-VERSAO: 2026-12-22-tempo-real-cliente-admin -->
 <script>/*AUDITORIA-16-12 auto-update + toque cedo (camisa11)*/
-(function(){var VERSAO_ATUAL='2026-12-22-editar-pedido-admin';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
+(function(){var VERSAO_ATUAL='2026-12-22-tempo-real-cliente-admin';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
 window.__filaToqueCedo=[];window.__toqueCedoPronto=false;
 ['abrirSenhaAdmin','abrirEquipe','abrirQrCardapio','fecharQrCardapio','abrirMinhaConta','abrirMeuPedido','irParaCardapio','irParaAdicionarPessoa','trocarIdentidade','confirmarSenhaAdmin','fecharSenhaAdmin','abrirCart','fecharCart','abrirCheckout','enviarPedido'].forEach(function(n){window[n]=function(){window.__filaToqueCedo.push([n,[].slice.call(arguments)])}});
 function editando(){try{return !!document.querySelector('.overlay.show,.admin-view.show')||!!document.querySelector('input:focus,textarea:focus,select:focus')}catch(e){return false}}
@@ -1469,6 +1469,7 @@ button.stat-box:active{transform:scale(.97);}
         <div id="editarMesaWrap" style="width:90px;"><label style="font-size:12px;color:var(--ash);">Mesa</label>
         <input id="editarMesa" type="number" min="1" max="50" style="width:100%;padding:8px;border-radius:8px;border:1px solid var(--line);"></div>
       </div>
+      <div id="editarOutrosPedidos"></div>
       <div id="editarItensLista"></div>
       <div style="display:flex;gap:8px;margin:10px 0;">
         <select id="editarAddSelect" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--line);"></select>
@@ -1476,7 +1477,8 @@ button.stat-box:active{transform:scale(.97);}
       </div>
       <div><label style="font-size:12px;color:var(--ash);">Observações</label>
       <textarea id="editarObs" rows="2" style="width:100%;padding:8px;border-radius:8px;border:1px solid var(--line);"></textarea></div>
-      <div class="pedido-total" style="margin-top:12px;"><span>Total</span><span id="editarTotal">R$ 0,00</span></div>
+      <div class="pedido-total" style="margin-top:12px;"><span>Total deste pedido</span><span id="editarTotal">R$ 0,00</span></div>
+      <div id="editarTotalMesa" style="margin-top:6px;font-size:14px;color:var(--cream);"></div>
     </div>
     <div class="sheet-footer" style="display:flex;gap:8px;">
       <button class="btn-mini" onclick="fecharEditarPedido()" style="flex:1;">Cancelar</button>
@@ -2331,6 +2333,71 @@ function beepNovoPedido(){
   } catch(e){}
 }
 
+
+// ---------- TEMPO REAL: cliente <-> admin/equipe ----------
+// Um pedido que muda num celular (novo, editado, cancelado, entregue,
+// removido) entra na hora nas DUAS listas deste aparelho
+// (pedidosAdmin e pedidosCliente) e redesenha tudo que estiver aberto:
+// lista/mesas/financeiro do admin, fila da equipe, Meu pedido / Minha
+// conta / Pedido da Mesa do cliente, caixa de outros pedidos da tela
+// de editar e a tela de pagamento da mesa. Antes cada escuta só
+// redesenhava o seu lado: editar num aparelho deixava a aba Mesas e as
+// telas do cliente do outro aparelho com o valor antigo até reabrir.
+// Render é agrupado (60ms) para a carga inicial de 500 pedidos não
+// redesenhar 500 vezes e travar a abertura.
+let _renderTempoRealTimer = null;
+function _upsertPedidoLista(lista, p){
+  const copia = JSON.parse(JSON.stringify(p));
+  const i = lista.findIndex(x => x._key === p._key);
+  if (i >= 0) lista[i] = copia; else lista.push(copia);
+}
+function sincronizarPedidoTempoReal(p, removidoKey){
+  if (removidoKey) {
+    pedidosAdmin = pedidosAdmin.filter(x => x._key !== removidoKey);
+    try { if (typeof pedidosCliente !== 'undefined') pedidosCliente = pedidosCliente.filter(x => x._key !== removidoKey); } catch(e){}
+  } else if (p && p._key) {
+    _upsertPedidoLista(pedidosAdmin, p);
+    pedidosAdmin.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    try { if (typeof pedidosCliente !== 'undefined') _upsertPedidoLista(pedidosCliente, p); } catch(e){}
+  }
+  agendarRenderTempoReal();
+}
+function agendarRenderTempoReal(){
+  if (_renderTempoRealTimer) return;
+  _renderTempoRealTimer = setTimeout(() => { _renderTempoRealTimer = null; renderTempoRealAgora(); }, 60);
+}
+function renderTempoRealAgora(){
+  try { renderAdmin(); } catch(e){}
+  try { renderMesasAdmin(); } catch(e){}
+  try { if (papelAtivo) renderEquipe(); } catch(e){}
+  try { atualizarVistasCliente(); } catch(e){}
+  // Tela de editar aberta: atualiza a caixa da conta toda e o total da
+  // mesa sem apagar o que o admin está digitando/mexendo.
+  try {
+    const ov = document.getElementById('editarPedidoOverlay');
+    if (ov && ov.classList.contains('show') && editarPedidoKey) {
+      const totalEditando = editarItens.reduce((soma, it) => soma + (Number(it.preco) || 0) * (Number(it.qtd) || 0), 0);
+      renderEditarOutrosPedidos(totalEditando);
+    }
+  } catch(e){}
+  // Pagamento da mesa aberto: total/falta acompanham edição/cancelamento
+  // de outro aparelho, sem perder o valor recebido sendo digitado.
+  try {
+    const ovPag = document.getElementById('pagamentoMesaOverlay');
+    if (ovPag && ovPag.classList.contains('show') && typeof pagamentoMesa !== 'undefined' && pagamentoMesa) {
+      const ativo = document.activeElement;
+      const digitando = ativo && ativo.id === 'pagValorRecebido';
+      const valorDigitado = digitando ? ativo.value : null;
+      if (digitando) pagamentoMesa.valorRecebido = valorDigitado;
+      renderPagamentoMesa();
+      if (digitando) {
+        const campo = document.getElementById('pagValorRecebido');
+        if (campo) { campo.value = valorDigitado; try { campo.focus(); } catch(e){} if (typeof atualizarTrocoPagamento === 'function') atualizarTrocoPagamento(); }
+      }
+    }
+  } catch(e){}
+}
+
 function iniciarEscutaAdmin(){
   if (!initFirebase()) { showToast('Sem conexão com o painel de pedidos'); return; }
   if (fbRef._c11ouvindo) return;
@@ -2338,9 +2405,7 @@ function iniciarEscutaAdmin(){
   fbRef.orderByChild('ts').limitToLast(500).on('child_added', snap => {
     const p = snap.val(); if (!p) return;
     p._key = snap.key;
-    const i = pedidosAdmin.findIndex(x => x._key === p._key);
-    if (i >= 0) pedidosAdmin[i] = p; else pedidosAdmin.push(p);
-    pedidosAdmin.sort((a,b) => (b.ts || 0) - (a.ts || 0));
+    sincronizarPedidoTempoReal(p);
     if (fbCargaInicial && p.status === 'novo' && (p.origem === 'cliente' || p.origem === 'admin' || p.origem === 'garcom')) {
       beepNovoPedido();
       if (adminLogado && (p.origem === 'cliente' || p.origem === 'garcom')) mostrarAlertaNovoPedido(p._key);
@@ -2359,18 +2424,16 @@ function iniciarEscutaAdmin(){
       }
       if (autoImprimir && adminLogado) imprimirAutomaticoReivindicado(p);
     }
-    renderAdmin();
-    if (papelAtivo) renderEquipe();
   });
   fbRef.on('child_changed', snap => {
     const p = snap.val(); if (!p) return;
     p._key = snap.key;
     const i = pedidosAdmin.findIndex(x => x._key === p._key);
-    if (i >= 0) {
-      const antes = pedidosAdmin[i];
+    {
+      const antes = i >= 0 ? pedidosAdmin[i] : {};
       const cozinhaFicouPronta = !antes.cozinhaPronto && p.cozinhaPronto;
       const espetoFicouPronto = !antes.churrasqueiroPronto && p.churrasqueiroPronto;
-      pedidosAdmin[i] = p; renderAdmin(); if (papelAtivo) renderEquipe(); if (typeof atualizarVistasCliente === 'function') atualizarVistasCliente();
+      sincronizarPedidoTempoReal(p);
       if ((papelAtivo === 'cozinha' || papelAtivo === 'churrasqueiro') && p.status !== 'entregue') {
         const destinoPapel = papelAtivo;
         const entregueAntes = linhasEntregaPedido(antes).filter(l => l.destino === destinoPapel).reduce((s,l) => s + l.entregue, 0);
@@ -2392,10 +2455,7 @@ function iniciarEscutaAdmin(){
       }
     }
   });
-  fbRef.on('child_removed', snap => {
-    const i = pedidosAdmin.findIndex(x => x._key === snap.key);
-    if (i >= 0) { pedidosAdmin.splice(i, 1); renderAdmin(); if (papelAtivo) renderEquipe(); }
-  });
+  fbRef.on('child_removed', snap => { sincronizarPedidoTempoReal(null, snap.key); });
   fbRef.orderByChild('ts').limitToLast(500).once('value', () => { fbCargaInicial = true; });
 }
 
@@ -2434,6 +2494,73 @@ async function cancelarPedido(key){
 let editarPedidoKey = null;
 let editarPedidoTipo = 'mesa';
 let editarItens = [];
+
+// Conta toda da mesa na tela de editar: cada envio do cliente é um
+// pedido separado na mesma comanda. Caso do Brendo (22/12/2026): ele
+// editava o pedido das 22:05 (R$ 71) e o Contra Filé de R$ 12 estava
+// num pedido separado das 21:59 — por isso o cliente continuava vendo
+// R$ 83. Agora a edição mostra todos os pedidos da conta, o total da
+// mesa (este + outros) e botão para editar o outro pedido.
+function pedidosComandaEdicao(p){
+  if (!p) return [];
+  if (p.tipo !== 'mesa') return [p];
+  let lista = [];
+  try { lista = pedidosDaMesa(p.mesa, hojeStr()) || []; } catch(e){}
+  if (p.status !== 'cancelado' && !lista.some(x => x._key === p._key)) lista = lista.concat([p]);
+  return lista.slice().sort((a, b) => (Number(a.ts) || 0) - (Number(b.ts) || 0));
+}
+function renderEditarOutrosPedidos(totalEditando){
+  const wrap = document.getElementById('editarOutrosPedidos');
+  const totalMesaEl = document.getElementById('editarTotalMesa');
+  if (!wrap) return;
+  const p = pedidosAdmin.find(x => x._key === editarPedidoKey);
+  if (!p || p.tipo !== 'mesa') { wrap.innerHTML = ''; if (totalMesaEl) totalMesaEl.innerHTML = ''; return; }
+  const lista = pedidosComandaEdicao(p);
+  const outros = lista.filter(x => x._key !== editarPedidoKey);
+  const totalOutros = outros.reduce((soma, x) => soma + (Number(x.total) || 0), 0);
+  if (totalMesaEl) {
+    totalMesaEl.innerHTML = p.status === 'cancelado'
+      ? '⚠️ <b>Este pedido foi cancelado</b> — total da mesa agora: <b>' + formatMoney(totalOutros) + '</b>'
+      : outros.length
+        ? '🧾 <b>Total da mesa: ' + formatMoney(totalOutros + totalEditando) + '</b> <small style="color:var(--ash);">(este pedido ' + formatMoney(totalEditando) + ' + outros pedidos ' + formatMoney(totalOutros) + ')</small>'
+        : '';
+  }
+  if (!outros.length && p.status !== 'cancelado') { wrap.innerHTML = ''; return; }
+  const linha = (x) => {
+    const atual = x._key === editarPedidoKey;
+    const itensTxt = (x.itens || []).map(i => (i.qtd || 1) + 'x ' + i.nome).join(', ');
+    const chave = String(x._key || '').replace(/'/g, '');
+    return '<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);' + (atual ? 'opacity:.75;' : '') + '">' +
+      '<span style="flex:1;font-size:13.5px;">' + escapeHtml(x.hora || '') + ' · Pedido #' + escapeHtml(String(x.num || '')) + ' · ' + escapeHtml(x.nome || '') +
+      '<br><small style="color:var(--ash);">' + escapeHtml(itensTxt) + '</small>' +
+      '<br><b>' + formatMoney(atual ? totalEditando : (Number(x.total) || 0)) + '</b>' + (atual ? ' <small>✏️ editando este agora</small>' : '') + '</span>' +
+      (atual ? '' : '<button class="btn-mini primary" onclick="trocarEditarPedido(\'' + chave + '\')">✏️ Editar este</button>') +
+      '</div>';
+  };
+  wrap.innerHTML = '<div style="border:1px solid #b45309;background:rgba(245,158,11,.12);border-radius:10px;padding:10px 12px;margin-bottom:12px;">' +
+    '<div style="font-weight:800;font-size:14px;">⚠️ Esta mesa tem ' + lista.length + ' pedidos nesta conta</div>' +
+    '<div style="font-size:13px;color:var(--cream);margin:4px 0 2px;">Você está editando <b>só o pedido #' + escapeHtml(String(p.num || '')) + '</b>. Item que está em outro pedido <b>não sai por aqui</b> — toque em <b>Editar este</b> no pedido dele.</div>' +
+    lista.map(linha).join('') + '</div>';
+}
+function editarPedidoAlterado(){
+  const p = pedidosAdmin.find(x => x._key === editarPedidoKey);
+  if (!p) return false;
+  const norm = (arr) => JSON.stringify((arr || []).map(i => [i.nome, Number(i.preco) || 0, Number(i.qtd) || 0]));
+  if (norm(editarItens) !== norm(p.itens)) return true;
+  const nomeEl = document.getElementById('editarNome');
+  const obsEl = document.getElementById('editarObs');
+  if (nomeEl && nomeEl.value.trim() !== (p.nome || '')) return true;
+  if (obsEl && obsEl.value.trim() !== (p.obs || '')) return true;
+  return false;
+}
+async function trocarEditarPedido(key){
+  if (key === editarPedidoKey) return;
+  if (editarPedidoAlterado()) {
+    const ok = await pedirConfirmacao('Trocar de pedido', 'Você mexeu neste pedido e ainda não salvou. Se trocar agora, essa mexida se perde. Salve antes — ou troque mesmo assim.', 'Trocar mesmo assim');
+    if (!ok) return;
+  }
+  abrirEditarPedido(key);
+}
 function abrirEditarPedido(key){
   const p = pedidosAdmin.find(x => x._key === key);
   if (!p || p.status === 'cancelado') return;
@@ -2470,6 +2597,7 @@ function renderEditarItens(){
   }
   const total = editarItens.reduce((s, it) => s + (Number(it.preco) || 0) * (Number(it.qtd) || 0), 0);
   document.getElementById('editarTotal').textContent = formatMoney(total);
+  renderEditarOutrosPedidos(total);
 }
 function editarItemQtd(idx, delta){
   const it = editarItens[idx]; if (!it) return;
@@ -2498,12 +2626,17 @@ async function salvarEditarPedido(){
   if (!editarPedidoKey) return;
   const p = pedidosAdmin.find(x => x._key === editarPedidoKey);
   if (!p) { fecharEditarPedido(); return; }
-  if (!editarItens.length) { showToast('O pedido precisa de ao menos 1 item'); return; }
+  const cancelandoEdicao = !editarItens.length;
+  if (cancelandoEdicao) {
+    const okCancelar = await pedirConfirmacao('Cancelar este pedido', 'Você tirou todos os itens do pedido #' + (p.num || '') + '. Salvar assim cancela este pedido inteiro e ele sai da conta da mesa. Continuar?', 'Sim, cancelar este pedido');
+    if (!okCancelar) return;
+  }
   const total = editarItens.reduce((s, it) => s + (Number(it.preco) || 0) * (Number(it.qtd) || 0), 0);
   const totalItens = editarItens.reduce((s, it) => s + (Number(it.qtd) || 0), 0);
   const nome = document.getElementById('editarNome').value.trim() || p.nome;
   const obs = document.getElementById('editarObs').value.trim();
   const update = { itens: editarItens, total: total, totalItens: totalItens, nome: nome, obs: obs };
+  if (cancelandoEdicao) update.status = 'cancelado';
   if (p.tipo === 'mesa') {
     const mesaNum = Number(document.getElementById('editarMesa').value);
     if (mesaNum >= 1 && mesaNum <= (CONFIG.totalMesas || 50)) update.mesa = mesaNum;
@@ -2512,7 +2645,7 @@ async function salvarEditarPedido(){
   Object.assign(p, update);
   // Se o admin reduziu a quantidade de um item abaixo do já entregue, o
   // entregue passa a contar só até a quantidade atual (sem negativos).
-  if (p.garcomEntregueItens) {
+  if (p.garcomEntregueItens && !cancelandoEdicao) {
     const tot = totaisItensPedido(p);
     const novo = {};
     Object.keys(p.garcomEntregueItens).forEach(nm => {
@@ -2563,7 +2696,7 @@ async function salvarEditarPedido(){
   try { await fbRef.child(editarPedidoKey).update(update); }
   catch(e){ _reverterEditar(); showToast('⚠️ Não consegui salvar a edição na nuvem — o pedido continua como estava. Tenta de novo.'); return; }
   fecharEditarPedido();
-  showToast('Pedido #' + (p.num || '') + ' atualizado ✅ Novo total: ' + formatMoney(total));
+  showToast(cancelandoEdicao ? ('Pedido #' + (p.num || '') + ' cancelado ✅ Saiu da conta da mesa') : ('Pedido #' + (p.num || '') + ' atualizado ✅ Novo total: ' + formatMoney(total)));
 }
 
 // ---------- RESUMO DA MESA (pessoas e gasto de cada um) ----------
@@ -3986,9 +4119,10 @@ function iniciarEscutaCliente(){
     _escutaClienteRef = fbRef.orderByChild('ts').limitToLast(300);
     _escutaClienteRef.on('value', snap => {
       pedidosCliente = [];
-      snap.forEach(ch => { const p = ch.val(); if (p) { p._key = ch.key; pedidosCliente.push(p); } });
+      snap.forEach(ch => { const p = ch.val(); if (p) { p._key = ch.key; pedidosCliente.push(p); try { _upsertPedidoLista(pedidosAdmin, p); } catch(e){} } });
+      try { pedidosAdmin.sort((a, b) => (b.ts || 0) - (a.ts || 0)); } catch(e){}
       _clienteCarregado = true;
-      atualizarVistasCliente();
+      agendarRenderTempoReal();
     });
   } catch(e){ _escutaClienteRef = null; }
 }
@@ -5054,7 +5188,7 @@ function iniciarEscutaMesas(){
   const ref = getMesasRef();
   if (!ref || ref._c11ouvindo) return;
   ref._c11ouvindo = true;
-  ref.on('child_added', snap => { mesasState[snap.key] = snap.val() || {}; mesaFechadaLimpaSessao(snap.key); renderMesasAdmin(); if (papelAtivo) renderEquipe(); atualizarVistasCliente(); });
+  ref.on('child_added', snap => { mesasState[snap.key] = snap.val() || {}; mesaFechadaLimpaSessao(snap.key); agendarRenderTempoReal(); });
   ref.on('child_changed', snap => {
     const antes = mesasState[snap.key] || {};
     mesasState[snap.key] = snap.val() || {};
@@ -5077,11 +5211,9 @@ function iniciarEscutaMesas(){
       else if (papelAtivo === 'garcom') showToast('↩️ Mesa ' + nMesa + ' cancelou o pedido da conta — mesa aberta de novo!', () => verMesaConta(nMesa));
       else showToast('↩️ Mesa ' + nMesa + ' cancelou o pedido da conta — mesa aberta de novo!');
     }
-    renderMesasAdmin();
-    if (papelAtivo) renderEquipe();
-    atualizarVistasCliente();
+    agendarRenderTempoReal();
   });
-  ref.on('child_removed', snap => { delete mesasState[snap.key]; renderMesasAdmin(); if (papelAtivo) renderEquipe(); atualizarVistasCliente(); });
+  ref.on('child_removed', snap => { delete mesasState[snap.key]; agendarRenderTempoReal(); });
 }
 
 function mostrarAbaAdmin(aba){
