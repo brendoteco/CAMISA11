@@ -64,9 +64,9 @@ document.addEventListener('DOMContentLoaded',function(){enviarFila();
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
 <title>Camisa 11 Smoke & Grill - Cardápio Digital</title>
-<!-- CAMISA11-VERSAO: 2026-12-22-pedido-todo-mesa -->
+<!-- CAMISA11-VERSAO: 2026-12-22-editar-pedido-admin -->
 <script>/*AUDITORIA-16-12 auto-update + toque cedo (camisa11)*/
-(function(){var VERSAO_ATUAL='2026-12-22-pedido-todo-mesa';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
+(function(){var VERSAO_ATUAL='2026-12-22-editar-pedido-admin';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
 window.__filaToqueCedo=[];window.__toqueCedoPronto=false;
 ['abrirSenhaAdmin','abrirEquipe','abrirQrCardapio','fecharQrCardapio','abrirMinhaConta','abrirMeuPedido','irParaCardapio','irParaAdicionarPessoa','trocarIdentidade','confirmarSenhaAdmin','fecharSenhaAdmin','abrirCart','fecharCart','abrirCheckout','enviarPedido'].forEach(function(n){window[n]=function(){window.__filaToqueCedo.push([n,[].slice.call(arguments)])}});
 function editando(){try{return !!document.querySelector('.overlay.show,.admin-view.show')||!!document.querySelector('input:focus,textarea:focus,select:focus')}catch(e){return false}}
@@ -2370,7 +2370,7 @@ function iniciarEscutaAdmin(){
       const antes = pedidosAdmin[i];
       const cozinhaFicouPronta = !antes.cozinhaPronto && p.cozinhaPronto;
       const espetoFicouPronto = !antes.churrasqueiroPronto && p.churrasqueiroPronto;
-      pedidosAdmin[i] = p; renderAdmin(); if (papelAtivo) renderEquipe();
+      pedidosAdmin[i] = p; renderAdmin(); if (papelAtivo) renderEquipe(); if (typeof atualizarVistasCliente === 'function') atualizarVistasCliente();
       if ((papelAtivo === 'cozinha' || papelAtivo === 'churrasqueiro') && p.status !== 'entregue') {
         const destinoPapel = papelAtivo;
         const entregueAntes = linhasEntregaPedido(antes).filter(l => l.destino === destinoPapel).reduce((s,l) => s + l.entregue, 0);
@@ -2473,7 +2473,11 @@ function renderEditarItens(){
 }
 function editarItemQtd(idx, delta){
   const it = editarItens[idx]; if (!it) return;
-  it.qtd = Math.max(1, (Number(it.qtd) || 1) + delta);
+  const novaQtd = (Number(it.qtd) || 1) + delta;
+  // Tirar a última unidade tira o item do pedido (antes o − com
+  // quantidade 1 não fazia nada e o total não mudava).
+  if (novaQtd <= 0) { editarItens.splice(idx, 1); showToast('Item tirado do pedido: ' + it.nome); }
+  else it.qtd = novaQtd;
   renderEditarItens();
 }
 function editarItemRemover(idx){
@@ -2504,6 +2508,7 @@ async function salvarEditarPedido(){
     const mesaNum = Number(document.getElementById('editarMesa').value);
     if (mesaNum >= 1 && mesaNum <= (CONFIG.totalMesas || 50)) update.mesa = mesaNum;
   }
+  const _antesEditar = JSON.parse(JSON.stringify(p));
   Object.assign(p, update);
   // Se o admin reduziu a quantidade de um item abaixo do já entregue, o
   // entregue passa a contar só até a quantidade atual (sem negativos).
@@ -2537,9 +2542,28 @@ async function salvarEditarPedido(){
     }
   }
   renderAdmin(); renderMesasAdmin(); if (papelAtivo) renderEquipe();
-  try { if (fbRef) await fbRef.child(editarPedidoKey).update(update); } catch(e){}
+  // Mesmo aparelho também é cliente: reflete a edição já nas telas dele
+  // (Pedido da Mesa / Minha conta / Meu pedido), sem esperar a nuvem voltar.
+  try {
+    const pc = (typeof pedidosCliente !== 'undefined') ? pedidosCliente.find(x => x._key === editarPedidoKey) : null;
+    if (pc) Object.assign(pc, JSON.parse(JSON.stringify(update)));
+    if (typeof atualizarVistasCliente === 'function') atualizarVistasCliente();
+  } catch(e){}
+  // Só confirma depois que a nuvem grava. Antes o erro era engolido e
+  // aparecia "atualizado" mesmo sem gravar — o cliente nunca via a
+  // mudança e o valor voltava ao antigo.
+  const _reverterEditar = () => {
+    Object.keys(p).forEach(k => { if (!(k in _antesEditar)) delete p[k]; });
+    Object.assign(p, _antesEditar);
+    try { const pc2 = (typeof pedidosCliente !== 'undefined') ? pedidosCliente.find(x => x._key === editarPedidoKey) : null; if (pc2) { Object.keys(pc2).forEach(k => { if (!(k in _antesEditar)) delete pc2[k]; }); Object.assign(pc2, JSON.parse(JSON.stringify(_antesEditar))); } } catch(e){}
+    renderAdmin(); renderMesasAdmin(); if (papelAtivo) renderEquipe();
+    if (typeof atualizarVistasCliente === 'function') atualizarVistasCliente();
+  };
+  if (!fbRef || !initFirebase()) { _reverterEditar(); showToast('⚠️ Sem conexão — a edição NÃO foi salva. Tenta de novo.'); return; }
+  try { await fbRef.child(editarPedidoKey).update(update); }
+  catch(e){ _reverterEditar(); showToast('⚠️ Não consegui salvar a edição na nuvem — o pedido continua como estava. Tenta de novo.'); return; }
   fecharEditarPedido();
-  showToast('Pedido #' + (p.num || '') + ' atualizado ✅');
+  showToast('Pedido #' + (p.num || '') + ' atualizado ✅ Novo total: ' + formatMoney(total));
 }
 
 // ---------- RESUMO DA MESA (pessoas e gasto de cada um) ----------
