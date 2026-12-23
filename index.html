@@ -64,9 +64,9 @@ document.addEventListener('DOMContentLoaded',function(){enviarFila();
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
 <title>Camisa 11 Smoke & Grill - Cardápio Digital</title>
-<!-- CAMISA11-VERSAO: 2026-12-22-tempo-real-cliente-admin -->
+<!-- CAMISA11-VERSAO: 2026-12-22-preco-pedido-aberto -->
 <script>/*AUDITORIA-16-12 auto-update + toque cedo (camisa11)*/
-(function(){var VERSAO_ATUAL='2026-12-22-tempo-real-cliente-admin';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
+(function(){var VERSAO_ATUAL='2026-12-22-preco-pedido-aberto';window.CAMISA11_VERSAO_ATUAL=VERSAO_ATUAL;
 window.__filaToqueCedo=[];window.__toqueCedoPronto=false;
 ['abrirSenhaAdmin','abrirEquipe','abrirQrCardapio','fecharQrCardapio','abrirMinhaConta','abrirMeuPedido','irParaCardapio','irParaAdicionarPessoa','trocarIdentidade','confirmarSenhaAdmin','fecharSenhaAdmin','abrirCart','fecharCart','abrirCheckout','enviarPedido'].forEach(function(n){window[n]=function(){window.__filaToqueCedo.push([n,[].slice.call(arguments)])}});
 function editando(){try{return !!document.querySelector('.overlay.show,.admin-view.show')||!!document.querySelector('input:focus,textarea:focus,select:focus')}catch(e){return false}}
@@ -2030,7 +2030,7 @@ async function _enviarPedidoInterno(){
     comandaId: tipoPedido === 'mesa' ? (comandaIdPedido || null) : null,
     endereco: tipoPedido === 'entrega' ? document.getElementById('enderecoEntrega').value.trim() : null,
     obs: obs,
-    itens: cart.map(i => { const c = CARDAPIO.find(x => x.id === i.baseId); return { nome: nomeJantinhaPorTipo(i.nome, tipoPedido, i.baseId), preco: i.preco, qtd: i.qtd, cat: c ? c.categoria : '' }; }),
+    itens: cart.map(i => { const c = CARDAPIO.find(x => x.id === i.baseId); return { nome: nomeJantinhaPorTipo(i.nome, tipoPedido, i.baseId), preco: i.preco, qtd: i.qtd, cat: c ? c.categoria : '', baseId: i.baseId || null }; }),
     total: totalCarrinho(), totalItens: totalItens(),
     data: dataStr, hora: horaStr, ts: Date.now(),
     pagamento: pagamentoEscolhido,
@@ -3197,6 +3197,7 @@ function entrarAdmin(){
   } catch(e){}
   document.body.style.overflow = 'hidden';
   iniciarEscutaAdmin();
+  try { setTimeout(function(){ if (typeof atualizarPedidosAbertosPrecoCardapio === 'function') atualizarPedidosAbertosPrecoCardapio(); }, 900); } catch(e){}
   iniciarPresencaAdmin();
   iniciarEscutaMesas();
   renderAdmin();
@@ -5553,6 +5554,8 @@ async function salvarCardapioAutomatico(){
     await ref.set(CARDAPIO);
     if (gen === _geracaoCardapio) { cardapioSujo = false; _cardapioRemotoNovo = false; _avisadoRemotoNovo = false; }
     renderMenu(); atualizarFab();
+    aplicarPrecoNovoLocal();
+    atualizarPedidosAbertosPrecoCardapio();
   } catch(e){ /* continua sujo; tenta de novo na próxima edição */ }
 }
 
@@ -5567,6 +5570,141 @@ function iconeItem(item){
   if (item.foto) return '<div class="item-icon" style="padding:0;overflow:hidden;"><img src="' + escapeHtml(item.foto) + '" alt="" style="width:100%;height:100%;object-fit:contain;display:block;"></div>';
   return '<div class="item-icon"><i class="fa-solid fa-fire-flame-curved"></i></div>';
 }
+
+// ---------- PREÇO DO CARDÁPIO x PEDIDO JÁ FEITO ----------
+// Regra do Brendo (22/12/2026): editou qualquer valor no cardápio do
+// admin, o pedido que o cliente JÁ fez muda de valor na hora, em tempo
+// real, para o cliente e para a equipe. Só pedido ABERTO / conta aberta:
+// entregue na mesa que ainda não pagou continua na conta e muda junto;
+// comanda encerrada/paga (histórico), retirada/entrega já entregue e
+// cancelado NÃO mudam — o que já foi finalizado/pago não é reescrito.
+// O aparelho do admin grava o preço novo nos pedidos abertos no
+// Firebase (transação por pedido, sem atropelar edição/status de outro
+// aparelho); cliente e equipe recebem pela escuta em tempo real que já
+// existe. Pedido antigo sem baseId casa pelo nome (jantinha com
+// espetinho/sem ingrediente e marmita voltam ao nome do cardápio) e
+// ganha o baseId. Item excluído do cardápio mantém o preço que tinha.
+function nomeBaseItemPedido(nome){
+  return String(nome || '')
+    .replace(/\s*\(espetinho:[^)]*\)\s*/i, ' ')
+    .replace(/\s*\(sem\s+[^)]*\)\s*/i, ' ')
+    .replace(/^Marmita/i, 'Jantinha')
+    .replace(/\s+/g, ' ').trim();
+}
+function itemCardapioDoItemPedido(it){
+  if (!it) return null;
+  if (it.baseId) { const porId = CARDAPIO.find(c => c.id === Number(it.baseId)); if (porId) return porId; }
+  const base = nomeBaseItemPedido(it.nome).toLowerCase();
+  if (!base) return null;
+  return CARDAPIO.find(c => String(c.nome || '').trim().toLowerCase() === base) || null;
+}
+function pedidoRecebePrecoNovo(p){
+  if (!p || p.status === 'cancelado') return false;
+  if (p.tipo !== 'mesa') return p.status !== 'entregue';
+  const mesa = mesasState[String(p.mesa)];
+  if (!mesa) return p.status !== 'entregue';
+  if (mesa.fechada) return false;
+  return pedidoDaComanda(p, mesa);
+}
+function recalcularItensPrecoCardapio(itens){
+  if (!Array.isArray(itens)) return { itens: itens, total: 0, mudou: false };
+  let mudou = false;
+  const novos = itens.map(it => {
+    const c = itemCardapioDoItemPedido(it);
+    if (!c) return it;
+    const precoNovo = Number(c.preco) || 0;
+    if (Math.abs((Number(it.preco) || 0) - precoNovo) > 0.004) mudou = true;
+    return Object.assign({}, it, { preco: precoNovo, baseId: c.id, cat: it.cat || c.categoria });
+  });
+  const total = Math.round(novos.reduce((soma, it) => soma + (Number(it.preco) || 0) * (Number(it.qtd) || 0), 0) * 100) / 100;
+  return { itens: novos, total: total, mudou: mudou };
+}
+function atualizarPrecosSacola(){
+  let mudou = false;
+  cart.forEach(linha => {
+    const c = itemCardapioDoItemPedido(linha);
+    if (c && Math.abs((Number(linha.preco) || 0) - (Number(c.preco) || 0)) > 0.004) { linha.preco = Number(c.preco) || 0; mudou = true; }
+  });
+  if (mudou) {
+    salvarCarrinho();
+    atualizarFab();
+    const ov = document.getElementById('cartOverlay');
+    if (ov && ov.classList.contains('show')) renderCart();
+    const ovCk = document.getElementById('checkoutOverlay');
+    if (ovCk && ovCk.classList.contains('show')) renderCart();
+  }
+  return mudou;
+}
+// Reflete o preço novo já neste aparelho (sacola + pedidos abertos das
+// listas), sem esperar a nuvem voltar.
+function aplicarPrecoNovoLocal(){
+  try { atualizarPrecosSacola(); } catch(e){}
+  [pedidosAdmin, (typeof pedidosCliente !== 'undefined' ? pedidosCliente : [])].forEach(lista => {
+    (lista || []).forEach(p => {
+      if (!pedidoRecebePrecoNovo(p)) return;
+      const r = recalcularItensPrecoCardapio(p.itens);
+      if (r.mudou || Math.abs((Number(p.total) || 0) - r.total) > 0.004) { p.itens = r.itens; p.total = r.total; }
+    });
+  });
+  try {
+    if (typeof editarItens !== 'undefined' && Array.isArray(editarItens) && editarItens.length) {
+      const rEd = recalcularItensPrecoCardapio(editarItens);
+      if (rEd.mudou) { editarItens = rEd.itens; renderEditarItens(); }
+    }
+  } catch(e){}
+  agendarRenderTempoReal();
+}
+let _atualizandoPrecosPedidos = false;
+let _precosPedidosPendente = false;
+async function atualizarPedidosAbertosPrecoCardapio(){
+  if (!adminLogado) return 0;
+  if (_atualizandoPrecosPedidos) { _precosPedidosPendente = true; return 0; }
+  if (!initFirebase() || !fbRef) return 0;
+  _atualizandoPrecosPedidos = true;
+  let alterados = 0;
+  try {
+    // Mesas e pedidos frescos da nuvem: não depende do que já carregou
+    // neste aparelho (admin pode editar o preço logo ao abrir).
+    const refMesas = getMesasRef();
+    if (refMesas) {
+      try {
+        const snapMesas = await refMesas.once('value');
+        const vm = snapMesas.val() || {};
+        Object.keys(vm).forEach(k => { mesasState[k] = vm[k] || {}; });
+      } catch(e){}
+    }
+    const snap = await fbRef.orderByChild('ts').limitToLast(500).once('value');
+    const lista = [];
+    snap.forEach(ch => { const p = ch.val(); if (p) { p._key = ch.key; lista.push(p); } });
+    for (const p of lista) {
+      if (!pedidoRecebePrecoNovo(p)) continue;
+      if (!recalcularItensPrecoCardapio(p.itens).mudou) continue;
+      try {
+        const res = await fbRef.child(p._key).transaction(atual => {
+          if (!atual || atual.status === 'cancelado') return; // aborta
+          // Mesa pode ter fechado/pago entre a leitura e a gravação.
+          if (!pedidoRecebePrecoNovo(Object.assign({}, atual, { _key: p._key }))) return;
+          const r = recalcularItensPrecoCardapio(atual.itens);
+          if (!r.mudou) return; // já estava no preço novo
+          atual.itens = r.itens;
+          atual.total = r.total;
+          atual.precoAtualizadoEm = Date.now();
+          return atual;
+        });
+        if (res && res.committed) {
+          alterados++;
+          const novo = res.snapshot && res.snapshot.val();
+          if (novo) { novo._key = p._key; sincronizarPedidoTempoReal(novo); }
+        }
+      } catch(e){ /* um pedido falhar não trava os outros; o próximo salvar tenta de novo */ }
+    }
+  } catch(e){}
+  _atualizandoPrecosPedidos = false;
+  if (alterados) agendarRenderTempoReal();
+  if (_precosPedidosPendente) { _precosPedidosPendente = false; return atualizarPedidosAbertosPrecoCardapio(); }
+  return alterados;
+}
+
 function carregarCardapioFirebase(){
   const ref = getCardapioRef();
   if (!ref) return;
@@ -5584,6 +5722,8 @@ function carregarCardapioFirebase(){
     CARDAPIO = norm;
     renderMenu();
     atualizarFab();
+    aplicarPrecoNovoLocal();
+    if (adminLogado) atualizarPedidosAbertosPrecoCardapio();
     if (adminLogado && abaAdmin === 'cardapio') renderConfigCardapio();
   });
 }
@@ -5632,6 +5772,7 @@ function renderConfigCardapio(){
     else if (campo === 'custo') item.custo = parseFloat(String(el.value).replace(',', '.')) || 0;
     else item[campo] = el.value;
     if (campo === 'nome') ajustarAlturaNome(el);
+    if (campo === 'preco') aplicarPrecoNovoLocal();
     cardapioSujo = true;
     agendarAutoSalvarCardapio();
   }));
@@ -5698,7 +5839,9 @@ async function salvarCardapioFirebase(){
     if (gen === _geracaoCardapio) { cardapioSujo = false; _cardapioRemotoNovo = false; _avisadoRemotoNovo = false; }
     renderMenu();
     atualizarFab();
-    showToast('Cardápio salvo! Os clientes já veem a mudança 👍');
+    aplicarPrecoNovoLocal();
+    const _nPreco = await atualizarPedidosAbertosPrecoCardapio();
+    showToast('Cardápio salvo! Os clientes já veem a mudança 👍' + (_nPreco ? ' ' + _nPreco + (_nPreco === 1 ? ' pedido aberto atualizado' : ' pedidos abertos atualizados') + ' no preço novo.' : ''));
   } catch(e){ showToast('Não consegui salvar. Tenta de novo.'); }
 }
 function restaurarCardapioPadrao(){
@@ -5710,6 +5853,7 @@ function restaurarCardapioPadrao(){
     renderConfigCardapio();
     renderMenu();
     atualizarFab();
+    aplicarPrecoNovoLocal();
     showToast('Cardápio original restaurado — sincronizando sozinho 👍');
   });
 }
